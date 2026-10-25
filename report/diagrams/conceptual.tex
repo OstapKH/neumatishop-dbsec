@@ -2,47 +2,161 @@
  entity/.style={draw,rectangle,minimum width=2.9cm,minimum height=0.85cm,fill=white,font=\sffamily\small},
  relation/.style={draw,diamond,aspect=2.1,inner sep=2pt,minimum width=2.0cm,minimum height=0.9cm,fill=white,font=\sffamily\small},
  attribute/.style={draw,ellipse,inner sep=4pt,fill=white,font=\small},
- cardinal/.style={font=\small,fill=white,inner sep=2pt},line width=0.6pt]
-\node[entity] (customer) at (0,0) {Customer};
-\node[entity] (orders) at (6,0) {SalesOrder};
-\node[entity] (line) at (12,0) {OrderLine};
-\node[entity] (employee) at (0,-4) {Employee};
-\node[entity] (shop) at (6,-4) {Shop};
-\node[entity] (product) at (12,-4) {Product};
-\node[entity] (private) at (0,-8) {EmployeePrivate};
-\node[entity] (supplier) at (6,-8) {Supplier};
-\node[entity] (promo) at (12,-8) {Promotion};
-\node[relation] (places) at (3,0) {places};
-\node[relation] (contains) at (9,0) {contains};
-\node[relation] (employs) at (3,-4) {employs};
-\node[relation] (stocks) at (9,-4) {stocks};
-\node[relation] (fulfils) at (6,-2) {fulfils};
-\node[relation] (refers) at (12,-2) {refers to};
-\node[relation] (privateof) at (0,-6) {private data};
-\node[relation] (has) at (12,-6) {has};
-\node[relation] (offers) at (9,-6) {offers};
+ cardinal/.style={font=\small,fill=white,inner sep=2pt},line width=0.6pt,
+ x=1.5cm, y=1.5cm]
+
+% --- Entities (scaled up grid for breathing room) ---
+\node[entity] (customer)  at ( 0,  0) {Customer};
+\node[entity] (orders)    at ( 5,  0) {SalesOrder};
+\node[entity] (line)      at (10,  0) {OrderLine};
+\node[entity] (employee)  at ( 0, -4) {Employee};
+\node[entity] (shop)      at ( 5, -4) {Shop};
+\node[entity] (product)   at (10, -4) {Product};
+\node[entity] (private)   at ( 0, -8) {EmployeePrivate};
+\node[entity] (supplier)  at ( 5, -8) {Supplier};
+\node[entity] (promo)     at (10, -8) {Promotion};
+
+% --- Relations ---
+\node[relation] (places)    at (2.5,  0) {places};
+\node[relation] (contains)  at (7.5,  0) {contains};
+\node[relation] (employs)   at (2.5, -4) {employs};
+\node[relation] (stocks)    at (7.5, -4) {stocks};
+\node[relation] (fulfils)   at ( 5, -2) {fulfils};
+\node[relation] (refers)    at (10, -2) {refers to};
+\node[relation] (privateof) at ( 0, -6) {private data};
+\node[relation] (has)       at (10, -6) {has};
+\node[relation] (offers)    at (7.5,-6) {offers};
+
+% --- Cardinalities ---
 \draw (customer) -- node[cardinal,above,pos=.22] {1} (places);
-\draw (places) -- node[cardinal,above,pos=.78] {N} (orders);
-\draw (orders) -- node[cardinal,above,pos=.22] {1} (contains);
+\draw (places)   -- node[cardinal,above,pos=.78] {N} (orders);
+\draw (orders)   -- node[cardinal,above,pos=.22] {1} (contains);
 \draw (contains) -- node[cardinal,above,pos=.78] {N} (line);
 \draw (employee) -- node[cardinal,above,pos=.22] {N} (employs);
-\draw (employs) -- node[cardinal,above,pos=.78] {1} (shop);
-\draw (shop) -- node[cardinal,above,pos=.22] {N} (stocks);
-\draw (stocks) -- node[cardinal,above,pos=.78] {M} (product);
-\draw (orders) -- node[cardinal,right,pos=.25] {N} (fulfils);
-\draw (fulfils) -- node[cardinal,right,pos=.75] {1} (shop);
-\draw (line) -- node[cardinal,right,pos=.25] {N} (refers);
-\draw (refers) -- node[cardinal,right,pos=.75] {1} (product);
-\draw (employee) -- node[cardinal,left,pos=.25] {1} (privateof);
-\draw (privateof) -- node[cardinal,left,pos=.75] {1} (private);
-\draw (product) -- node[cardinal,right,pos=.25] {1} (has);
-\draw (has) -- node[cardinal,right,pos=.75] {N} (promo);
+\draw (employs)  -- node[cardinal,above,pos=.78] {1} (shop);
+\draw (shop)     -- node[cardinal,above,pos=.22] {N} (stocks);
+\draw (stocks)   -- node[cardinal,above,pos=.78] {M} (product);
+\draw (orders)   -- node[cardinal,right,pos=.25] {N} (fulfils);
+\draw (fulfils)  -- node[cardinal,right,pos=.75] {1} (shop);
+\draw (line)     -- node[cardinal,right,pos=.25] {N} (refers);
+\draw (refers)   -- node[cardinal,right,pos=.75] {1} (product);
+\draw (employee) -- node[cardinal,left,pos=.25]  {1} (privateof);
+\draw (privateof)-- node[cardinal,left,pos=.75]  {1} (private);
+\draw (product)  -- node[cardinal,right,pos=.25] {1} (has);
+\draw (has)      -- node[cardinal,right,pos=.75] {N} (promo);
 \draw (supplier.north east) -- node[cardinal,above left,pos=.22] {M} (offers);
 \draw (offers) -- node[cardinal,above left,pos=.78] {N} (product.south west);
-\foreach \name/\key in {customer/customer\_id,orders/order\_id,line/line\_id,employee/employee\_id,shop/shop\_id,product/product\_id,private/employee\_id,promo/promotion\_id}{
- \node[attribute,above right=0.55cm and 0.12cm of \name.north east,anchor=west] (key-\name) {\underline{\key}};
- \draw (\name.north east) -- (key-\name.west);
-}
-\node[attribute,below=0.7cm of supplier] (key-supplier) {\underline{supplier\_id}};
-\draw (supplier.south) -- (key-supplier.north);
+
+% =============================================================
+% ATTRIBUTES  — kept well clear of diamonds and entity boxes
+% =============================================================
+
+% --- Customer (left side, spread upward/leftward) ---
+\node[attribute] (a-cust-id) at (-2.2,  1.2) {\underline{customer\_id}};
+\node[attribute] (a-cust-fn) at ( 0,    1.5) {first\_name};
+\node[attribute] (a-cust-ln) at ( 1.8,  1.2) {last\_name};
+\node[attribute] (a-cust-em) at (-2.2, -0.5) {email};
+\node[attribute] (a-cust-ph) at (-2.2,  0.5) {phone (opt)};
+\draw (customer.north west) -- (a-cust-id);
+\draw (customer.north)      -- (a-cust-fn);
+\draw (customer.north east) -- (a-cust-ln);
+\draw (customer.west)       -- (a-cust-em);
+\draw (customer.west)       -- (a-cust-ph);
+
+% --- SalesOrder (above, spread wide) ---
+\node[attribute] (a-ord-id)    at ( 5,    1.7) {\underline{order\_id}};
+\node[attribute] (a-ord-plat)  at ( 6.8,  1.4) {placed\_at};
+\node[attribute] (a-ord-stat)  at ( 7.8,  0.5) {status};
+\node[attribute] (a-ord-pay)   at ( 7.8, -0.5) {payment\_status};
+\node[attribute] (a-ord-addr)  at ( 3.2,  1.4) {ship\_address};
+\node[attribute] (a-ord-city)  at ( 2.5,  0.5) {ship\_city};
+\node[attribute] (a-ord-post)  at ( 2.5, -0.5) {ship\_postal\_code};
+\node[attribute] (a-ord-cc)    at ( 3.5, -1.2) {ship\_country\_code};
+\node[attribute] (a-ord-track) at ( 5,   -1.7) {tracking\_number (opt)};
+\draw (orders.north)      -- (a-ord-id);
+\draw (orders.north east) -- (a-ord-plat);
+\draw (orders.east)       -- (a-ord-stat);
+\draw (orders.east)       -- (a-ord-pay);
+\draw (orders.north west) -- (a-ord-addr);
+\draw (orders.west)       -- (a-ord-city);
+\draw (orders.west)       -- (a-ord-post);
+\draw (orders.south west) -- (a-ord-cc);
+\draw (orders.south)      -- (a-ord-track);
+
+% --- OrderLine (right side) ---
+\node[attribute] (a-line-id)  at (10,   1.6) {\underline{line\_id}};
+\node[attribute] (a-line-qty) at (11.8, 0.5) {quantity};
+\node[attribute] (a-line-up)  at (11.8,-0.5) {unit\_price};
+\draw (line.north) -- (a-line-id);
+\draw (line.east)  -- (a-line-qty);
+\draw (line.east)  -- (a-line-up);
+
+% --- Employee (left, spread upward/leftward) ---
+\node[attribute] (a-emp-id) at (-2.2, -2.8) {\underline{employee\_id}};
+\node[attribute] (a-emp-fn) at ( 0,   -2.5) {first\_name};
+\node[attribute] (a-emp-ln) at ( 1.8, -2.8) {last\_name};
+\node[attribute] (a-emp-em) at (-2.2, -4.0) {work\_email};
+\draw (employee.north west) -- (a-emp-id);
+\draw (employee.north)      -- (a-emp-fn);
+\draw (employee.north east) -- (a-emp-ln);
+\draw (employee.west)       -- (a-emp-em);
+
+% --- Shop (above, spread around) ---
+\node[attribute] (a-shop-id) at ( 5,   -2.4) {\underline{shop\_id}};
+\node[attribute] (a-shop-nm) at ( 6.6, -2.7) {name};
+\node[attribute] (a-shop-ad) at ( 7.5, -3.4) {address};
+\node[attribute] (a-shop-ci) at ( 7.5, -4.6) {city};
+\node[attribute] (a-shop-po) at ( 6.6, -5.3) {postal\_code};
+\node[attribute] (a-shop-cc) at ( 5,   -5.6) {country\_code};
+\draw (shop.north)      -- (a-shop-id);
+\draw (shop.north east) -- (a-shop-nm);
+\draw (shop.east)       -- (a-shop-ad);
+\draw (shop.east)       -- (a-shop-ci);
+\draw (shop.south east) -- (a-shop-po);
+\draw (shop.south)      -- (a-shop-cc);
+
+% --- Product (right side, spread vertically) ---
+\node[attribute] (a-prod-id)  at (10,   -2.4) {\underline{product\_id}};
+\node[attribute] (a-prod-sku) at (11.8, -2.8) {sku};
+\node[attribute] (a-prod-nm)  at (11.8, -3.5) {name};
+\node[attribute] (a-prod-br)  at (11.8, -4.2) {brand};
+\node[attribute] (a-prod-de)  at (11.8, -4.9) {description (opt)};
+\node[attribute] (a-prod-pr)  at (11.8, -5.6) {price};
+\node[attribute] (a-prod-ac)  at (10,   -5.6) {active};
+\draw (product.north)      -- (a-prod-id);
+\draw (product.east)       -- (a-prod-sku);
+\draw (product.east)       -- (a-prod-nm);
+\draw (product.east)       -- (a-prod-br);
+\draw (product.east)       -- (a-prod-de);
+\draw (product.south east) -- (a-prod-pr);
+\draw (product.south)      -- (a-prod-ac);
+
+% --- EmployeePrivate (bottom left) ---
+\node[attribute] (a-priv-id)  at (-2.2, -8.0) {\underline{employee\_id}};
+\node[attribute] (a-priv-sal) at (-2.2, -9.0) {salary};
+\draw (private.west) -- (a-priv-id);
+\draw (private.west) -- (a-priv-sal);
+
+% --- Supplier (bottom center) ---
+\node[attribute] (a-sup-id) at ( 5,   -9.6) {\underline{supplier\_id}};
+\node[attribute] (a-sup-nm) at ( 6.8, -9.2) {name};
+\node[attribute] (a-sup-em) at ( 6.8,-10.0) {email};
+\node[attribute] (a-sup-ph) at ( 5,  -10.4) {phone (opt)};
+\draw (supplier.south)      -- (a-sup-id);
+\draw (supplier.south east) -- (a-sup-nm);
+\draw (supplier.south east) -- (a-sup-em);
+\draw (supplier.south)      -- (a-sup-ph);
+
+% --- Promotion (bottom right) ---
+\node[attribute] (a-prom-id) at (11.8, -7.2) {\underline{promotion\_id}};
+\node[attribute] (a-prom-de) at (11.8, -8.0) {description};
+\node[attribute] (a-prom-st) at (11.8, -8.8) {starts\_on};
+\node[attribute] (a-prom-en) at (11.8, -9.6) {ends\_on};
+\node[attribute] (a-prom-dc) at (10,   -9.6) {discount\_percent};
+\draw (promo.north east) -- (a-prom-id);
+\draw (promo.east)       -- (a-prom-de);
+\draw (promo.east)       -- (a-prom-st);
+\draw (promo.south east) -- (a-prom-en);
+\draw (promo.south)      -- (a-prom-dc);
+
 \end{tikzpicture}
