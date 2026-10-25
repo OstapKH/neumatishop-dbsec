@@ -1,0 +1,18 @@
+\begin{tikzpicture}[
+ actor/.style={draw,rounded corners=2pt,minimum width=3.0cm,minimum height=1.05cm,align=center,font=\sffamily\small},
+ object/.style={draw,minimum width=4.3cm,minimum height=1.05cm,align=center,font=\small},
+ action/.style={font=\footnotesize,align=center,fill=white,inner sep=3pt},
+ >={Stealth[length=2mm]},line width=.6pt]
+\node[actor] (c) at (0,0) {Customer};
+\node[object] (co) at (10.5,0) {Product catalogue\\SalesOrder and OrderLine};
+\draw[->] (c) -- node[action,above] {Read catalogue\\Create own order} (co);
+\node[actor] (s) at (0,-2.0) {Sales employee};
+\node[object] (so) at (10.5,-2.0) {SalesOrder\\and OrderLine};
+\draw[->] (s) -- node[action,above] {Read shop orders\\Update fulfilment} (so);
+\node[actor] (i) at (0,-4.0) {Inventory employee};
+\node[object] (io) at (10.5,-4.0) {Stock, Supplier\\and SupplierProduct};
+\draw[->] (i) -- node[action,above] {Read stock\\Adjust shop quantity} (io);
+\node[actor] (m) at (0,-6.0) {Shop manager};
+\node[object] (mo) at (10.5,-6.0) {Sales summary view\\Product and Promotion};
+\draw[->] (m) -- node[action,above] {Read shop sales\\Update prices and promotions} (mo);
+\end{tikzpicture}

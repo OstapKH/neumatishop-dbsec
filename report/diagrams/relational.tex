@@ -1,0 +1,41 @@
+% Logical ER diagram: all eleven relations, their attributes and FK links.
+\begin{tikzpicture}[
+ relationbox/.style={draw,rectangle split,rectangle split parts=2,
+ rectangle split part fill={black!7,white},minimum width=4.0cm,
+ text width=3.65cm,inner sep=4.5pt,align=left,font=\small},
+ multiplicity/.style={font=\scriptsize,fill=white,inner sep=1.8pt},
+ line width=.55pt]
+\renewcommand{\arraystretch}{1}
+\newcommand{\erbox}[5]{\node[relationbox] (#1) at (#2,#3)
+ {\centering\sffamily\bfseries #4\nodepart{second}%
+ \ttfamily\fontsize{8.7}{10.5}\selectfont\begin{tabular}{@{}l@{}}#5\end{tabular}};}
+\erbox{customer}{0}{0}{Customer}{PK customer\_id\\first\_name\\last\_name\\UQ email\\phone?}
+\erbox{orders}{5.8}{0}{SalesOrder}{PK order\_id\\FK customer\_id\\FK shop\_id\\FK handled\_by?\\placed\_at\\status\\payment\_status\\ship\_address\\ship\_city\\ship\_postal\_code\\ship\_country\_code\\tracking\_number?}
+\erbox{line}{11.6}{0}{OrderLine}{PK line\_id\\FK order\_id\\FK product\_id\\quantity\\unit\_price}
+\erbox{employee}{0}{-5.0}{Employee}{PK employee\_id\\FK shop\_id\\first\_name\\last\_name\\UQ work\_email}
+\erbox{shop}{5.8}{-5.0}{Shop}{PK shop\_id\\name\\address\\city\\postal\_code\\country\_code}
+\erbox{product}{11.6}{-5.0}{Product}{PK product\_id\\UQ sku\\name\\brand\\description?\\price\\active}
+\erbox{private}{0}{-9.7}{EmployeePrivate}{PK,FK employee\_id\\salary}
+\erbox{stock}{5.8}{-9.7}{Stock}{PK,FK shop\_id\\PK,FK product\_id\\quantity}
+\erbox{promo}{11.6}{-9.7}{Promotion}{PK promotion\_id\\FK product\_id\\description\\starts\_on\\ends\_on\\discount\_percent}
+\erbox{supplier}{0}{-14.0}{Supplier}{PK supplier\_id\\name\\email\\phone?}
+\erbox{offer}{5.8}{-14.0}{SupplierProduct}{PK,FK supplier\_id\\PK,FK product\_id\\cost\_price}
+% Cardinalities are attached to entity ends, rather than to arrow directions.
+\draw (customer.east) -- node[multiplicity,above,pos=.12]{1} node[multiplicity,above,pos=.88]{0..*} (orders.west);
+\draw (orders.east) -- node[multiplicity,above,pos=.12]{1} node[multiplicity,above,pos=.88]{1..*} (line.west);
+\draw (shop.north) -- node[multiplicity,right,pos=.12]{1} node[multiplicity,right,pos=.88]{0..*} (orders.south);
+\draw (shop.west) -- node[multiplicity,above,pos=.12]{1} node[multiplicity,above,pos=.88]{0..*} (employee.east);
+\draw (product.north) -- node[multiplicity,right,pos=.12]{1} node[multiplicity,right,pos=.88]{0..*} (line.south);
+\draw (employee.south) -- node[multiplicity,left,pos=.12]{1} node[multiplicity,left,pos=.88]{0..1} (private.north);
+\draw (shop.south) -- node[multiplicity,right,pos=.12]{1} node[multiplicity,right,pos=.88]{0..*} (stock.north);
+\draw (product.south west) -- node[multiplicity,above left,pos=.12]{1} node[multiplicity,above left,pos=.88]{0..*} (stock.north east);
+\draw (product.south) -- node[multiplicity,right,pos=.12]{1} node[multiplicity,right,pos=.88]{0..*} (promo.north);
+\draw (supplier.east) -- node[multiplicity,above,pos=.12]{1} node[multiplicity,above,pos=.88]{0..*} (offer.west);
+% Product to supplier offers uses an outer lane, avoiding all boxes.
+\draw (product.east) -- node[multiplicity,above,pos=.55]{1} (14.45,-5.0)
+ -- (14.45,-14.0) -- node[multiplicity,above,pos=.88]{0..*} (offer.east);
+% Optional handler assignment uses the free lane between rows.
+\draw ([yshift=-.8cm]orders.west) -- (2.9,-.8) -- (2.9,-3.05)
+ -- (0,-3.05) -- node[multiplicity,left,pos=.8]{0..1} (employee.north);
+\node[multiplicity,below left] at ([yshift=-.8cm]orders.west) {0..*};
+\end{tikzpicture}

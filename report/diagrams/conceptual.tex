@@ -1,0 +1,48 @@
+\begin{tikzpicture}[
+ entity/.style={draw,rectangle,minimum width=2.9cm,minimum height=0.85cm,fill=white,font=\sffamily\small},
+ relation/.style={draw,diamond,aspect=2.1,inner sep=2pt,minimum width=2.0cm,minimum height=0.9cm,fill=white,font=\sffamily\small},
+ attribute/.style={draw,ellipse,inner sep=4pt,fill=white,font=\small},
+ cardinal/.style={font=\small,fill=white,inner sep=2pt},line width=0.6pt]
+\node[entity] (customer) at (0,0) {Customer};
+\node[entity] (orders) at (6,0) {SalesOrder};
+\node[entity] (line) at (12,0) {OrderLine};
+\node[entity] (employee) at (0,-4) {Employee};
+\node[entity] (shop) at (6,-4) {Shop};
+\node[entity] (product) at (12,-4) {Product};
+\node[entity] (private) at (0,-8) {EmployeePrivate};
+\node[entity] (supplier) at (6,-8) {Supplier};
+\node[entity] (promo) at (12,-8) {Promotion};
+\node[relation] (places) at (3,0) {places};
+\node[relation] (contains) at (9,0) {contains};
+\node[relation] (employs) at (3,-4) {employs};
+\node[relation] (stocks) at (9,-4) {stocks};
+\node[relation] (fulfils) at (6,-2) {fulfils};
+\node[relation] (refers) at (12,-2) {refers to};
+\node[relation] (privateof) at (0,-6) {private data};
+\node[relation] (has) at (12,-6) {has};
+\node[relation] (offers) at (9,-6) {offers};
+\draw (customer) -- node[cardinal,above,pos=.22] {1} (places);
+\draw (places) -- node[cardinal,above,pos=.78] {N} (orders);
+\draw (orders) -- node[cardinal,above,pos=.22] {1} (contains);
+\draw (contains) -- node[cardinal,above,pos=.78] {N} (line);
+\draw (employee) -- node[cardinal,above,pos=.22] {N} (employs);
+\draw (employs) -- node[cardinal,above,pos=.78] {1} (shop);
+\draw (shop) -- node[cardinal,above,pos=.22] {N} (stocks);
+\draw (stocks) -- node[cardinal,above,pos=.78] {M} (product);
+\draw (orders) -- node[cardinal,right,pos=.25] {N} (fulfils);
+\draw (fulfils) -- node[cardinal,right,pos=.75] {1} (shop);
+\draw (line) -- node[cardinal,right,pos=.25] {N} (refers);
+\draw (refers) -- node[cardinal,right,pos=.75] {1} (product);
+\draw (employee) -- node[cardinal,left,pos=.25] {1} (privateof);
+\draw (privateof) -- node[cardinal,left,pos=.75] {1} (private);
+\draw (product) -- node[cardinal,right,pos=.25] {1} (has);
+\draw (has) -- node[cardinal,right,pos=.75] {N} (promo);
+\draw (supplier.north east) -- node[cardinal,above left,pos=.22] {M} (offers);
+\draw (offers) -- node[cardinal,above left,pos=.78] {N} (product.south west);
+\foreach \name/\key in {customer/customer\_id,orders/order\_id,line/line\_id,employee/employee\_id,shop/shop\_id,product/product\_id,private/employee\_id,promo/promotion\_id}{
+ \node[attribute,above right=0.55cm and 0.12cm of \name.north east,anchor=west] (key-\name) {\underline{\key}};
+ \draw (\name.north east) -- (key-\name.west);
+}
+\node[attribute,below=0.7cm of supplier] (key-supplier) {\underline{supplier\_id}};
+\draw (supplier.south) -- (key-supplier.north);
+\end{tikzpicture}

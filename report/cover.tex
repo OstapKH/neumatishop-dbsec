@@ -1,0 +1,33 @@
+\newgeometry{left=25mm,right=25mm,top=25mm,bottom=0mm}
+\begin{titlepage}
+\begin{center}
+\begin{tikzpicture}[remember picture,overlay]
+\node[anchor=north west] at ([xshift=25mm,yshift=-25mm]current page.north west) {\includegraphics[height=1.8cm]{Images/logo_unilu.jpg}};
+\node[anchor=north east] at ([xshift=-25mm,yshift=-25mm]current page.north east) {\includegraphics[height=1.4cm]{Images/cyberuslogo.png}};
+\end{tikzpicture}\par
+\vspace*{3.8cm}
+\textsc{\LARGE University of Luxembourg}\\[0.2cm]
+\textsc{\large Faculty of Science, Technology and Medicine (FSTM)}
+\vspace{0.9cm}
+
+{\Large\bfseries Database Security}\\[0.6cm]
+\rule{\textwidth}{0.5pt}\\[0.4cm]
+{\Large\bfseries Project Report Part 1}\\[0.3cm]
+{\large NeumatiShop Secure Database Design}\\[0.4cm]
+\rule{\textwidth}{0.5pt}
+\vspace{0.7cm}
+
+{\large\textbf{Instructor}}\\[0.2cm]
+{\large Laura Plein}\\[0.7cm]
+{\large\textbf{Team members}}\\[0.5cm]
+\begin{tabular}{@{}ll@{}}
+\textbf{Name} & \textbf{Student ID}\\[0.45cm]
+\TeamRows
+\end{tabular}
+\end{center}
+\begin{tikzpicture}[remember picture,overlay]
+\fill[UniLuBlue] (current page.south west) rectangle ([yshift=2.8cm]current page.south east);
+\fill[UniLuRed] ([yshift=2.8cm]current page.south west) rectangle ([yshift=2.95cm]current page.south east);
+\node[anchor=south,yshift=1.1cm] at (current page.south) {\color{white}\large\bfseries Academic Year: 2026--2027};
+\end{tikzpicture}
+\end{titlepage}
