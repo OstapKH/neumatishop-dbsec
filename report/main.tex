@@ -125,20 +125,15 @@ Order status is restricted to \field{NEW}, \field{PROCESSING}, \field{SHIPPED}, 
 \clearpage
 \subsection{Actors and permitted actions}
 
-The design includes four business actors with different access scopes. Each can perform at least two distinct database actions, and the model contains eleven base relations. Figure~\ref{fig:actors} links actors to concrete objects and actions, as required for Part~1~\cite{brief}.
+The design includes four business actors with different access scopes. Each can perform at least two distinct database actions, and the model contains eleven base relations. Figure~\ref{fig:actors} maps each actor to database objects, proposed SQL privileges and the rows or columns those privileges cover, as required for Part~1~\cite{brief}.
 
 \begin{figure}[!ht]
-\centering\input{diagrams/actors.tex}
-\caption{Representative database actions for each business actor. Customer identity and assigned shop restrict the scope of records as described below.}\label{fig:actors}
+\centering
+\resizebox{\textwidth}{!}{\input{diagrams/actors.tex}}
+\caption{Proposed actor privileges and their scope. SELECT permits reading; INSERT and UPDATE permit writing within the stated scope. The dashed object is a derived view. EmployeePrivate is excluded from business-actor access.}\label{fig:actors}
 \end{figure}
 
-\textbf{Customer.} Read the product catalogue; create an order; read own orders and lines; read and update own contact details. Prices and stock changes are determined at checkout. Other customers' records and payment-status changes are outside this actor's access.
-
-\textbf{Sales employee.} Read orders and lines for the assigned shop; update fulfilment fields and tracking details for those orders. Customer contact and delivery details are visible only for orders at that shop. Salaries, supplier costs and catalogue-price changes are outside this actor's access.
-
-\textbf{Inventory employee.} Read products and assigned-shop stock; adjust that stock; read and maintain shared suppliers and supplier offers. Customer records, delivery details and salaries are outside this actor's access.
-
-\textbf{Shop manager.} Read aggregated sales and staff work details for the assigned shop; read and update catalogue prices; create and update product promotions. Catalogue and promotion changes apply across shops. Salary data is outside this actor's access.
+These privileges describe the intended access model; they are not implemented grants in the current schema setup. Customer INSERT actions represent order creation through checkout, with prices determined by the system. UPDATE actions are limited to the fields indicated by each actor's scope, such as contact details, fulfilment fields, stock quantities or catalogue prices. The sales summary is a proposed read-only view of aggregated sales.
 \clearpage
 \addcontentsline{toc}{section}{References}
 \begin{thebibliography}{9}
