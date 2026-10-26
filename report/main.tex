@@ -38,7 +38,11 @@ NeumatiShop is a tyre retailer operating several shops. Its database supports a 
 
 The design separates customers, orders, products and shops, with explicit relationships and distinct access scopes for the business actors.
 \subsection{Selected DBMS}
-We select the free, open-source \textbf{PostgreSQL community edition} for a local project instance~\cite{license}. A relational DBMS fits the structured relationships between customers, orders, products and shops. Foreign keys, uniqueness constraints and transactions support consistent order processing. PostgreSQL roles, object privileges and row security policies provide a basis for separating business duties and restricting records by customer or shop~\cite{roles,rls}. No paid enterprise features or managed cloud service are required.
+We selected PostgreSQL, an open-source relational DBMS. NeumatiShop's data is strongly structured: every order links a customer, a shop and one or more products.
+
+We preferred PostgreSQL rather than other free options available, because we focused on security: for example SQLite has no user accounts or privileges and MySQL Community Server has no built-in row-level security, while PostgreSQL lets us create a role for each actor and grant it only the privileges it needs on each table, or even on single columns, and row-level security policies then restrict each role to its own records, so a customer sees only their own orders and an employee only their shop's data.
+
+% We select the free, open-source \textbf{PostgreSQL community edition} for a local project instance~\cite{license}. A relational DBMS fits the structured relationships between customers, orders, products and shops. Foreign keys, uniqueness constraints and transactions support consistent order processing. PostgreSQL roles, object privileges and row security policies provide a basis for separating business duties and restricting records by customer or shop~\cite{roles,rls}. No paid enterprise features or managed cloud service are required.
 \subsection{Scope and assumptions}
 Each order belongs to one customer and is fulfilled by one shop. A submitted order contains at least one order line. Products may be stocked by several shops and offered by several suppliers. All monetary values are in EUR. Each order has at most one shipment and one responsible sales employee. Split shipments, payment processing, returns and payroll administration are outside the initial scope.
 
