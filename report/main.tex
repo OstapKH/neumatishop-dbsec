@@ -48,96 +48,29 @@ Each order belongs to one customer and is fulfilled by one shop. A submitted ord
 
 The application provides the interface between the business actors and the database. Customers, sales employees, inventory employees and shop managers have different access scopes, as shown in the actor diagram.
 \clearpage
-\section{Database design}
-\subsection{Conceptual model}
-Figure~\ref{fig:chen} follows the \textbf{Chen notation} introduced in Lecture~1~\cite{lecture1}. Rectangles represent entities, diamonds represent relationships, and ellipses represent attributes. Underlined attributes are keys. Labels \(1\), \(N\) and \(M\) show maximum relationship multiplicities. The diagram uses a dedicated portrait page with consistent spacing between entities and relationships.
-
-Only identifying attributes are shown in the conceptual figure; the full logical schema appears in Tables~\ref{tab:core} and~\ref{tab:operations}. Two many-to-many relationships map to explicit relations:
-\begin{itemize}[leftmargin=1.5em,itemsep=0.3em]
-\item \textbf{Shop stocks Product} becomes \field{Stock}, identified by a shop and a product, with a quantity attribute.
-\item \textbf{Supplier offers Product} becomes \field{SupplierProduct}, identified by a supplier and a product, with a cost price attribute.
-\end{itemize}
-\subsection{Participation and business rules}
-Every sales order references exactly one customer and one fulfilling shop. Customers and shops may exist before any order is placed. Each order line belongs to one order and references one product; a product may have no order lines. An order must have at least one line when checkout completes.
-
-Each employee belongs to exactly one shop. An employee may have one private salary record; that record cannot exist without its employee. Each promotion concerns exactly one product, and a product may have several promotions over time. Products, shops and suppliers may exist before stock or supplier-offer records are entered.
-
-A sales order may be assigned to one employee at the fulfilling shop. This optional assignment is represented by a composite foreign key in the logical schema and omitted from Figure~\ref{fig:chen} to avoid a crossing edge. It does not require a separate Sales table.
-
-\thispagestyle{plain}
-\begin{figure}[p]
+\section{Diagrams}
+\begin{figure}[!ht]
 \centering
 \resizebox{\textwidth}{!}{\input{diagrams/conceptual.tex}}
-\caption{NeumatiShop conceptual model in Chen notation. Key attributes are underlined; relationship labels show maximum multiplicities. The stocks and offers relationships become associative relations in the logical schema.}
+\caption{Conceptual database model in Chen notation~\cite{lecture1}.}
 \label{fig:chen}
 \end{figure}
 \clearpage
-\subsection{Logical ER diagram}
-Figure~\ref{fig:logical} presents the same design as relations with attributes, primary keys and foreign keys. It resolves the conceptual many-to-many relationships into Stock and SupplierProduct and includes the optional employee assignment.
 
 \begin{figure}[!ht]
 \centering
 \resizebox{0.94\textwidth}{!}{\input{diagrams/relational.tex}}
-\caption{Logical ER diagram. PK denotes a primary key, FK a foreign key, UQ a single-column unique constraint, and ? an optional attribute. Multiple PK fields form a composite key. End labels give minimum and maximum multiplicities; * means many.}
+\caption{Logical ER diagram with primary keys, foreign keys and cardinalities.}
 \label{fig:logical}
 \end{figure}
 \clearpage
-\noindent For submitted orders, the SalesOrder--OrderLine relationship is 1 to 1..*. The handler link is optional: each order has zero or one responsible employee, while an employee may handle many orders. The handler's shop must match the order's shop. OrderLine also has a composite unique constraint on (order\_id, product\_id), and Employee on (employee\_id, shop\_id), as detailed below.
-
-\subsection{Relational schema}
-\pk{} denotes a primary key, \fk{} a foreign key and \uq{} a unique constraint. A question mark denotes an optional field; other fields are mandatory. Identifiers use \field{bigint}, with generated identities for surrogate primary keys. Composite keys are enclosed in parentheses.
-\begin{table}[htbp]
-\centering\small
-\begin{tabularx}{\textwidth}{@{}p{3.1cm}Y@{}}
-\toprule\textbf{Relation} & \textbf{Attributes and keys} \\
-\midrule
-Customer & \field{customer_id} \pk; \field{first_name}, \field{last_name}, \field{email} \uq, \field{phone?} \\[0.5em]
-Shop & \field{shop_id} \pk; \field{name}, \field{address}, \field{city}, \field{postal_code}, \field{country_code} \\[0.5em]
-Employee & \field{employee_id} \pk; \field{shop_id} \fk\ \(\to\) Shop; \field{first_name}, \field{last_name}, \field{work_email} \uq; \uq(\field{employee_id}, \field{shop_id}) \\[0.5em]
-EmployeePrivate & \field{employee_id} \pk/\fk\ \(\to\) Employee; \field{salary} \\[0.5em]
-Product & \field{product_id} \pk; \field{sku} \uq; \field{name}, \field{brand}, \field{description?}, \field{price}, \field{active} \\
-\bottomrule
-\end{tabularx}
-\caption{Customers, shops, employees and products.}\label{tab:core}
-\end{table}
-
-\textbf{Data types.} Prices, costs and salaries use \field{numeric(12,2)}; discounts use \field{numeric(5,2)}; quantities use \field{integer}; \field{placed_at} uses \field{timestamptz}; promotion boundaries use \field{date}; and \field{active} uses \field{boolean}. Other attributes use \field{text}. Postal codes and phone numbers remain text to preserve leading zeros and international formats.
-
-\textbf{Employee assignment.} The composite foreign key (\field{handled_by}, \field{shop_id}) in SalesOrder references Employee(\field{employee_id}, \field{shop_id}). Thus, an assigned employee must belong to the fulfilling shop; \field{handled_by} may be null.
-
-\textbf{Record retention.} Parent deletions are restricted while references exist. Products used in orders are deactivated rather than deleted.
-\clearpage
-\begin{table}[htbp]
-\centering\small
-\begin{tabularx}{\textwidth}{@{}p{3.1cm}Y@{}}
-\toprule\textbf{Relation} & \textbf{Attributes and keys} \\
-\midrule
-Stock & (\field{shop_id} \fk\ \(\to\) Shop, \field{product_id} \fk\ \(\to\) Product) \pk; \field{quantity} \\[0.65em]
-SalesOrder & \field{order_id} \pk; \field{customer_id} \fk\ \(\to\) Customer; \field{shop_id} \fk\ \(\to\) Shop; \field{handled_by?}; \field{placed_at}, \field{status}, \field{payment_status}; \field{ship_address}, \field{ship_city}, \field{ship_postal_code}, \field{ship_country_code}; \field{tracking_number?} \\[0.65em]
-OrderLine & \field{line_id} \pk; \field{order_id} \fk\ \(\to\) SalesOrder; \field{product_id} \fk\ \(\to\) Product; \field{quantity}, \field{unit_price}; \uq(\field{order_id}, \field{product_id}) \\[0.65em]
-Supplier & \field{supplier_id} \pk; \field{name}, \field{email}, \field{phone?} \\[0.65em]
-SupplierProduct & (\field{supplier_id} \fk\ \(\to\) Supplier, \field{product_id} \fk\ \(\to\) Product) \pk; \field{cost_price} \\[0.65em]
-Promotion & \field{promotion_id} \pk; \field{product_id} \fk\ \(\to\) Product; \field{description}, \field{starts_on}, \field{ends_on}, \field{discount_percent} \\
-\bottomrule
-\end{tabularx}
-\caption{Orders, stock, suppliers and promotions.}\label{tab:operations}
-\end{table}
-\subsection{Value constraints}
-Order-line quantities must be positive, stock quantities must be non-negative, and monetary values must be non-negative. Discounts satisfy \(0 < \text{discount\_percent} \leq 100\), and promotion start dates cannot follow their end dates.
-
-Order status is restricted to \field{NEW}, \field{PROCESSING}, \field{SHIPPED}, \field{COMPLETED} or \field{CANCELLED}. Payment status is restricted to \field{UNPAID}, \field{PAID} or \field{REFUNDED}. The design assumes at most one applicable promotion per product at checkout. The resulting agreed price is recorded in the order line.
-\clearpage
-\subsection{Actors and permitted actions}
-
-The design includes four business actors with different access scopes. Each can perform at least two distinct database actions, and the model contains eleven base relations. Figure~\ref{fig:actors} maps each actor to database objects, proposed SQL privileges and the rows or columns those privileges cover, as required for Part~1~\cite{brief}.
 
 \begin{figure}[!ht]
 \centering
 \resizebox{\textwidth}{!}{\input{diagrams/actors.tex}}
-\caption{Proposed actor privileges and their scope. SELECT permits reading; INSERT and UPDATE permit writing within the stated scope. The dashed object is a derived view. EmployeePrivate is excluded from business-actor access.}\label{fig:actors}
+\caption{Actors, proposed database privileges and access scopes~\cite{brief}.}
+\label{fig:actors}
 \end{figure}
-
-These privileges describe the intended access model; they are not implemented grants in the current schema setup. Customer INSERT actions represent order creation through checkout, with prices determined by the system. UPDATE actions are limited to the fields indicated by each actor's scope, such as contact details, fulfilment fields, stock quantities or catalogue prices. The sales summary is a proposed read-only view of aggregated sales.
 \clearpage
 \addcontentsline{toc}{section}{References}
 \begin{thebibliography}{9}
