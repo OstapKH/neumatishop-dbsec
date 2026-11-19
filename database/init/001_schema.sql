@@ -8,7 +8,10 @@ CREATE TABLE customer (
     first_name text NOT NULL,
     last_name text NOT NULL,
     email text NOT NULL UNIQUE,
-    phone text
+    phone text,
+    -- PostgreSQL login that acts as this customer (NULL: no database login).
+    -- Row-level security in 003_roles.sql compares it with session_user.
+    login_role name UNIQUE
 );
 CREATE TABLE shop (
     shop_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -24,6 +27,9 @@ CREATE TABLE employee (
     first_name text NOT NULL,
     last_name text NOT NULL,
     work_email text NOT NULL UNIQUE,
+    -- PostgreSQL login of this employee (NULL: no database login). It
+    -- assigns the login to the employee's shop for row-level security.
+    login_role name UNIQUE,
     UNIQUE (employee_id, shop_id)
 );
 CREATE TABLE employee_private (

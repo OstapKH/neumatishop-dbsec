@@ -1,0 +1,61 @@
+% Risk map: tables coloured by sensitivity, tagged with threat IDs.
+\begin{tikzpicture}[
+ rktbl/.style={draw,rounded corners=2pt,minimum width=3.9cm,minimum height=1.35cm,
+  align=center,font=\small,line width=.5pt},
+ rkrestricted/.style={rktbl,fill=red!22},
+ rkconfidential/.style={rktbl,fill=orange!22},
+ rkinternal/.style={rktbl,fill=yellow!22},
+ rkpublic/.style={rktbl,fill=green!14},
+ rktag/.style={draw=UniLuRed,fill=white,text=UniLuRed,rounded corners=1.5pt,
+  font=\scriptsize\bfseries\sffamily,inner sep=1.6pt},
+ rklink/.style={draw=black!45,line width=.45pt},
+ rknote/.style={font=\scriptsize,align=left,text=black!75}]
+\newcommand{\tname}[2]{\textsf{\textbf{#1}}\\[-1pt]{\scriptsize\ttfamily\begin{tabular}{@{}c@{}}#2\end{tabular}}}
+% Row 1: customer side
+\node[rkconfidential] (cust)  at (0,0)     {\tname{customer}{name, e-mail, phone,\\login\_role}};
+\node[rkconfidential] (order) at (5.2,0)   {\tname{sales\_order}{address, status,\\payment\_status}};
+\node[rkconfidential] (line)  at (10.4,0)  {\tname{order\_line}{product, qty,\\unit\_price}};
+% Row 2: shop and catalogue
+\node[rkinternal]     (emp)   at (0,-2.9)  {\tname{employee}{shop\_id, work e-mail,\\login\_role}};
+\node[rkpublic]       (shop)  at (5.2,-2.9){\tname{shop}{address}};
+\node[rkpublic]       (prod)  at (10.4,-2.9){\tname{product}{price, active}};
+% Row 3
+\node[rkrestricted]   (priv)  at (0,-5.8)  {\tname{employee\_private}{salary}};
+\node[rkinternal]     (stock) at (5.2,-5.8){\tname{stock}{quantity}};
+\node[rkinternal]     (promo) at (10.4,-5.8){\tname{promotion}{discount, dates}};
+% Row 4: suppliers
+\node[rkinternal]     (sup)   at (0,-8.7)  {\tname{supplier}{e-mail, phone}};
+\node[rkconfidential] (offer) at (5.2,-8.7){\tname{supplier\_product}{cost\_price}};
+% Foreign keys (light, for orientation only)
+\draw[rklink] (cust) -- (order); \draw[rklink] (order) -- (line);
+\draw[rklink] (emp) -- (shop); \draw[rklink] (shop) -- (order);
+\draw[rklink] (prod) -- (line); \draw[rklink] (emp) -- (priv);
+\draw[rklink] (shop) -- (stock); \draw[rklink] (prod) -- (stock);
+\draw[rklink] (prod) -- (promo); \draw[rklink] (sup) -- (offer);
+\draw[rklink] (prod.east) -- ++(.45,0) |- (offer.east);
+% Threat tags
+\node[rktag,anchor=south east] at (cust.north east)  {T1 T15};
+\node[rktag,anchor=south east] at (order.north east) {T1 T2 T7};
+\node[rktag,anchor=south east] at (line.north east)  {T1 T2};
+\node[rktag,anchor=south east] at (emp.north east)   {T2 D1};
+\node[rktag,anchor=south east] at (prod.north east)  {T3 D5};
+\node[rktag,anchor=south east] at (priv.north east)  {T4 T11};
+\node[rktag,anchor=south east] at (stock.north east) {T2 T7};
+\node[rktag,anchor=south east] at (promo.north east) {T3};
+\node[rktag,anchor=south east] at (sup.north east)   {D4};
+\node[rktag,anchor=south east] at (offer.north east) {D4 T11};
+\node[rktag,anchor=north west] at (cust.south west)  {D1};
+% Instance-wide risks
+\node[draw,dashed,rounded corners=2pt,text width=4.6cm,align=left,font=\scriptsize,anchor=north west]
+ (inst) at (8.15,-9.35) {\textsf{\textbf{Whole instance}}\\
+ T8 local \texttt{trust} on socket\\T10 no TLS \quad T12 no audit log\\
+ T11 volume and backups in clear\\T13 no WAL archiving\\T16 admin bypasses RLS};
+% Legend
+\begin{scope}[shift={(0,-12.4)}]
+\foreach \s/\l/\x in {rkrestricted/Restricted/0,rkconfidential/Confidential/3.2,rkinternal/Internal/6.6,rkpublic/Public/9.6}{
+ \node[\s,minimum width=.45cm,minimum height=.32cm] at (\x,0) {};
+ \node[anchor=west,font=\scriptsize] at (\x+.32,0) {\l};}
+\node[rktag,anchor=west] at (11.1,0) {Tn};
+\node[anchor=west,font=\scriptsize] at (11.6,0) {threat / design risk};
+\end{scope}
+\end{tikzpicture}

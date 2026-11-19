@@ -1,0 +1,43 @@
+% Role hierarchy: logins -> group roles -> identity mapping.
+\begin{tikzpicture}[
+ login/.style={draw,rounded corners=2pt,fill=black!5,minimum width=2.9cm,minimum height=.62cm,font=\small\ttfamily},
+ group/.style={draw=UniLuBlue,line width=.8pt,rounded corners=2pt,fill=UniLuBlue!8,minimum width=3.5cm,minimum height=.75cm,font=\small\ttfamily},
+ map/.style={draw,dashed,rounded corners=2pt,minimum width=3.7cm,minimum height=.75cm,align=center,font=\scriptsize},
+ mem/.style={-{Stealth[length=2mm]},line width=.55pt},
+ inh/.style={-{Stealth[length=2.4mm]},line width=.9pt,draw=UniLuBlue},
+ lbl/.style={font=\scriptsize\sffamily,text=black!65}]
+% Column headings
+\node[lbl] at (0,1.0) {LOGIN roles (one per person)};
+\node[lbl] at (5.3,1.0) {Group roles (NOLOGIN, hold privileges)};
+\node[lbl] at (10.6,1.0) {Identity attribute};
+% Logins
+\node[login] (alice) at (0,0)     {alice};
+\node[login] (bob)   at (0,-.85)  {bob};
+\node[login] (sc)    at (0,-2.1)  {sales\_central};
+\node[login] (sn)    at (0,-2.95) {sales\_north};
+\node[login] (inv)   at (0,-4.2)  {inventory};
+\node[login] (man)   at (0,-5.45) {manager};
+\node[login] (hm)    at (0,-6.7)  {higher\_manager};
+% Groups
+\node[group] (gc) at (5.3,-.42)  {customer\_role};
+\node[group] (gs) at (5.3,-2.52) {sales\_role};
+\node[group] (gi) at (5.3,-4.2)  {inventory\_role};
+\node[group] (gm) at (5.3,-5.45) {shop\_manager};
+\node[group] (gh) at (5.3,-6.7)  {higher\_manager\_role};
+% Memberships
+\foreach \a/\b in {alice/gc,bob/gc,sc/gs,sn/gs,inv/gi,man/gm,hm/gh}
+ \draw[mem] (\a.east) -- (\b.west);
+\draw[inh] (gh.north) -- node[right,lbl,text=UniLuBlue]{inherits} (gm.south);
+% Mapping
+\node[map] (mc) at (10.6,-.42) {\texttt{customer.login\_role}\\$\Rightarrow$ \texttt{current\_customer\_id()}};
+\node[map] (ms) at (10.6,-4.6) {\texttt{employee.login\_role}\\$\Rightarrow$ \texttt{current\_shop\_id()}};
+\draw[mem,dashed] (gc.east) -- (mc.west);
+\foreach \g in {gs,gi,gm} \draw[mem,dashed] (\g.east) -- (ms.west);
+\draw[mem,dashed] (gh.east) -- node[lbl,below,sloped]{all shops} (ms.south west);
+% Admin
+\node[draw=UniLuRed,line width=.8pt,rounded corners=2pt,fill=UniLuRed!6,align=center,font=\scriptsize,text width=3.6cm]
+ (adm) at (10.6,-6.7) {\texttt{neumatishop\_admin}\\owner of all objects, setup only,\\not subject to RLS};
+% Legend
+\draw[mem] (-.9,-7.75) -- ++(.8,0) node[right,lbl]{member: \texttt{INHERIT TRUE, SET FALSE}};
+\draw[mem,dashed] (5.3,-7.75) -- ++(.8,0) node[right,lbl]{RLS uses this mapping};
+\end{tikzpicture}

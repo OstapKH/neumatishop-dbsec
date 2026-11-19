@@ -18,3 +18,11 @@ jobs:
         run: make report
       - name: Compile standalone diagrams from the same sources
         run: make diagrams
+  database-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline repository checks
+        run: make test-offline
+      - name: Access-control tests on a disposable instance
+        run: make test-fresh
