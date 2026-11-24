@@ -3,13 +3,30 @@ services:
   db:
     build:
       context: ./database
+    command:                                              # <<< NEW (a) starts
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/postgresql/tls/server.crt
+      - -c
+      - ssl_key_file=/etc/postgresql/tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_statement=none                                
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-neumatishop}
       POSTGRES_USER: ${POSTGRES_USER:-neumatishop_admin}
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
-      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --data-checksums   
     secrets:
       - db_password
+      - master_key                                       
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
     volumes:
@@ -24,6 +41,7 @@ services:
 secrets:
   db_password:
     file: ./.secrets/db_password
+  master_key:                                             
+    file: ./.secrets/master_key
 volumes:
-  # Separate from the older Part 2 prototype's pgdata volume.
   schema_data:

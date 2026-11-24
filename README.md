@@ -19,8 +19,9 @@ make up
 make psql
 ```
 
-`make up` creates `.env` and a random local password in `.secrets/db_password`
-when needed, then builds and starts PostgreSQL 18. Both local configuration
+`make up` creates `.env`, a random local password in `.secrets/db_password` and
+the encryption keys in `.secrets/` when needed, then builds and starts
+PostgreSQL 18. Both local configuration
 files are ignored by Git. The connection defaults are:
 
 - Host: `127.0.0.1`
@@ -28,6 +29,7 @@ files are ignored by Git. The connection defaults are:
 - Database: `neumatishop`
 - User: `neumatishop_admin`
 - Password: the value in `.secrets/db_password`
+- TLS: required for every TCP connection (`sslmode=disable` is refused)
 
 Inside `psql`, explore the eleven tables:
 
@@ -40,6 +42,8 @@ SELECT * FROM order_line;
 
 `database/init/001_schema.sql` defines the tables, types, primary and foreign
 keys, uniqueness and basic value checks. `002_seed.sql` inserts fictional data.
+`005_encryption.sql` then encrypts the sensitive columns; see
+[Encryption](#encryption) for what that changes.
 The bootstrap account is an administrative account. Business-role permissions
 and row security are described below. Customers place orders through a controlled
 checkout function, which requires at least one line and reserves stock atomically.
@@ -94,7 +98,7 @@ See [the code-reading guide](docs/CODE_GUIDE.md) for a mind map and a walkthroug
 
 ## Files
 
-- `database/`: Dockerfile and ordered SQL initialization files.
+- `database/`: Dockerfile, `pg_hba.conf` and ordered SQL initialization files.
 - `compose.yaml`: local PostgreSQL service and persistent data volume.
 - `report/`: LaTeX report, cover, blank team rows, logos and shared TikZ drawings.
 - `diagrams/`: standalone wrappers that import the shared drawings.
@@ -130,11 +134,12 @@ is company-wide: it reads every shop's orders and employees and changes prices
 and promotions. Business roles cannot write to `employee`, so staff cannot move
 themselves to another shop. A staff login without a linked employee sees no
 shop rows. RLS also hides inactive catalogue products from customers. The administrator
-remains the object owner and is not subject to RLS. Because `email` is unique,
-a customer who tries to set another customer's address gets a uniqueness error,
-which reveals that the address exists.
+remains the object owner and is not subject to RLS. Because the e-mail blind index is unique, a customer who tries to take another
+customer's address through `update_my_contact` gets a uniqueness error, which
+reveals that the address exists.
 
-The individual login passwords are defined in `database/init/003_roles.sql`:
+The individual login passwords are defined in `database/init/003_roles.sql`
+(and `hr` in `005_encryption.sql`):
 
 | Login | Password |
 | --- | --- |
@@ -145,6 +150,7 @@ The individual login passwords are defined in `database/init/003_roles.sql`:
 | `inventory` | `inventory123` |
 | `manager` | `manager123` |
 | `higher_manager` | `higher_manager123` |
+| `hr` | `hr123` |
 
 The administrator has a separate local password in `.secrets/db_password`. The
 user passwords are deliberately simple and stored in the repository, so they
@@ -173,6 +179,9 @@ Further suites in `tests/`:
   business functions and PUBLIC/default privileges.
 - `schema_integrity.py`: every key, check and not-null constraint, plus
   seed-data rules such as each order having a line.
+- `encryption.py`: TLS enforcement, what is actually stored in the encrypted
+  columns, which role may decrypt which class of data, the blind index, the
+  payroll key, tamper detection and every key rotation.
 - `rls_scenarios.py`: policies on data beyond the seed (inactive products,
   customer self-access, staff shop isolation, unlinked and re-linked logins), using
   `SET SESSION AUTHORIZATION` inside rolled-back transactions.
@@ -187,6 +196,87 @@ Further suites in `tests/`:
 against the current project. `make test-fresh` builds a separate disposable
 project (`neumatishop-dbsec-test`, port 55433), runs everything, then removes
 that project and its volume; your normal instance is not touched.
+## Encryption
+
+Three things are encrypted, for three different reasons. The details and the
+justification are in Section 6 of `report/part2.tex`.
+
+**In transit.** The image builds a server certificate and `database/pg_hba.conf`
+has a single TCP rule, `hostssl`, so an unencrypted connection is refused:
+
+```sh
+PGSSLMODE=disable psql -h 127.0.0.1 -p 55432 -U alice -d neumatishop
+# FATAL: no pg_hba.conf entry for host "127.0.0.1", ... no encryption
+```
+
+Any connected session can check what it got:
+
+```sql
+SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
+```
+
+**Columns with a server-side key.** `customer.email`, `customer.phone` and
+`supplier_product.cost_price` keep their names but change type from text or
+numeric to `bytea`: they now hold AES-256 ciphertext. Because an old statement
+such as `UPDATE customer SET email = 'a@example.test'` is still valid SQL
+against a `bytea` column and would store the address in clear, the column
+grants that allowed it are withdrawn; contact details are written only through
+`update_my_contact`. The keys live in the private `vault`
+schema, each wrapped with a master key that Docker mounts from
+`.secrets/master_key`, outside the data volume. Business roles never touch
+`vault`; they read two views and call wrapper functions:
+
+```sql
+-- as alice or a sales login
+SELECT * FROM neumatishop.customer_contact;      -- decrypted, still under RLS
+SELECT neumatishop.update_my_contact('new@example.test', '+352 123 456');
+SELECT customer_id FROM neumatishop.customer
+WHERE email_index = neumatishop.email_index('new@example.test');
+
+-- as inventory
+SELECT * FROM neumatishop.supplier_offer;
+INSERT INTO neumatishop.supplier_product
+VALUES (1, 24, neumatishop.encrypt_cost(42.50));
+```
+
+`customer.email_index` is a keyed hash (HMAC-SHA256) of the lower-cased
+address. It keeps e-mail uniqueness and equality lookups working on data the
+server cannot sort, and a trigger derives it from the stored ciphertext, so the
+two columns cannot drift apart. Sorting, ranges and `LIKE` on the encrypted
+columns are no longer possible.
+
+**Salaries, with a key the server never holds.** `employee_private.salary`
+is encrypted with the payroll key in `.secrets/payroll_key`, which is *not*
+mounted into the container. The administrator sees ciphertext only. The `hr`
+login (password `hr123`, member of `payroll_role`) may read that ciphertext and
+call the payroll functions, but still needs the key:
+
+```sh
+./scripts/payroll.sh report            # reads .secrets/payroll_key locally
+./scripts/payroll.sh set 3 3450.00
+```
+
+```sql
+SELECT * FROM neumatishop.payroll_report('wrong-key');
+-- ERROR: Wrong payroll key, or the stored value is not intact
+```
+
+**Keys and rotation.** `scripts/setup.sh` generates `.secrets/master_key`
+(random) and `.secrets/payroll_key` (a fixed demo value, because the sample
+salaries in `005_encryption.sql` were encrypted with it). As administrator:
+
+```sql
+SELECT vault.rewrap_data_keys('<previous master key>');  -- after replacing the file
+SELECT vault.rotate_data_key('contact');  -- also 'cost' and 'index'
+```
+
+HR rotates its own key with
+`SELECT neumatishop.rotate_payroll_key('<old>', '<new>')`.
+
+All of these values are demonstration material, exactly like the `alice123`
+passwords above, and must be replaced before any real deployment. Losing the
+master key means losing the encrypted columns.
+
 Customers can place an order using `neumatishop.checkout(shop_id, product_ids,
 quantities, address, city, postal_code, country_code)`. The order belongs to the
 customer linked to the connected login; the caller cannot name another customer.
@@ -202,7 +292,7 @@ implemented. Managers can call
 `neumatishop.shop_sales_summary(shop_id)`: a shop manager only for their own
 shop, the higher manager for any shop. It reports non-cancelled
 order count and gross line totals, including unpaid orders; it is not a payment
-or revenue report. Monitoring, encryption, and backup/recovery are later stages.
+or revenue report. Monitoring and backup/recovery are later stages.
 
 For example, after connecting as `alice`, submit a two-product order:
 

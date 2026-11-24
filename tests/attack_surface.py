@@ -120,7 +120,8 @@ fails_with('alice', 'PREPARE p AS SELECT * FROM neumatishop.employee_private; EX
 ok('inventory', "BEGIN; WITH c AS (INSERT INTO neumatishop.supplier(name, email) VALUES ('New', 'n@example.test') RETURNING supplier_id) "
    "SELECT count(*) FROM c; ROLLBACK;", '1', 'inventory adds a supplier')
 ok('inventory', "BEGIN; WITH c AS (INSERT INTO neumatishop.supplier(name, email) VALUES ('New', 'n@example.test') RETURNING supplier_id) "
-   "INSERT INTO neumatishop.supplier_product SELECT supplier_id, 1, 50 FROM c; SELECT count(*) FROM neumatishop.supplier_product; ROLLBACK;",
+   "INSERT INTO neumatishop.supplier_product SELECT supplier_id, 1, neumatishop.encrypt_cost(50) FROM c; "
+   "SELECT count(*) FROM neumatishop.supplier_product; ROLLBACK;",
    '72', 'inventory links a new supplier to a product')
 ok('inventory', "BEGIN; WITH c AS (UPDATE neumatishop.supplier SET phone = '+352 1' RETURNING 1) SELECT count(*) FROM c; ROLLBACK;",
    '5', 'inventory edits supplier contacts')
@@ -151,7 +152,7 @@ denied('manager', 'SELECT * FROM neumatishop.customer', 'reading customers')
 denied('manager', "UPDATE neumatishop.sales_order SET tracking_number = 'x'", 'editing tracking')
 for user in ('alice', 'bob'):
     denied(user, 'DELETE FROM neumatishop.customer', 'deleting own account')
-    denied(user, 'INSERT INTO neumatishop.customer(first_name, last_name, email) VALUES (\'x\', \'x\', \'x@example.test\')',
+    denied(user, 'INSERT INTO neumatishop.customer(first_name, last_name, email) VALUES (\'x\', \'x\', NULL)',
            'registering customers directly')
     denied(user, "INSERT INTO neumatishop.order_line(order_id, product_id, quantity, unit_price) VALUES (1, 1, 1, 0.01)",
            'adding cheap lines to own order')

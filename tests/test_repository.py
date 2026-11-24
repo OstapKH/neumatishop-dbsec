@@ -23,13 +23,17 @@ def read(path):
 class LoginListsAgree(unittest.TestCase):
     # demo logins appear in several files
 
-    def test_compose_has_only_admin_secret(self):
+    def test_compose_mounts_only_the_admin_password_and_the_master_key(self):
+        # The payroll key must never be mounted: it belongs to the HR client,
+        # and the database is supposed to hold salary ciphertext only.
         compose = read('compose.yaml')
         service = re.search(r'    secrets:\n((?:      - .+\n)+)', compose).group(1)
-        self.assertEqual(re.findall(r'- (\S+)', service), ['db_password'])
+        self.assertEqual(re.findall(r'- (\S+)', service), ['db_password', 'master_key'])
         top = compose.split('\nsecrets:\n', 1)[1].split('\nvolumes:', 1)[0]
-        self.assertEqual(re.findall(r'^  (\w+):$', top, re.M), ['db_password'])
+        self.assertEqual(re.findall(r'^  (\w+):$', top, re.M), ['db_password', 'master_key'])
         self.assertIn('file: ./.secrets/db_password', top)
+        self.assertIn('file: ./.secrets/master_key', top)
+        self.assertNotIn('payroll_key', re.sub(r'(?m)^\s*#.*$', '', compose))
 
     def test_security_sql_creates_each_login_with_distinct_password(self):
         sql = read('database/init/003_roles.sql')
@@ -92,7 +96,8 @@ class ComposeHardening(unittest.TestCase):
 
     def test_init_scripts_stop_on_error_and_are_transactional(self):
         for path in ('database/init/001_schema.sql', 'database/init/002_seed.sql',
-                     'database/init/003_roles.sql', 'database/init/004_business_actions.sql'):
+                     'database/init/003_roles.sql', 'database/init/004_business_actions.sql',
+                     'database/init/005_encryption.sql'):
             sql = read(path)
             self.assertIn('\\set ON_ERROR_STOP on', sql, path)
             self.assertIn('BEGIN;', sql, path)
@@ -100,7 +105,78 @@ class ComposeHardening(unittest.TestCase):
 
     def test_init_scripts_run_in_order(self):
         names = sorted(p.name for p in (ROOT / 'database/init').iterdir())
-        self.assertEqual(names, ['001_schema.sql', '002_seed.sql', '003_roles.sql', '004_business_actions.sql'])
+        self.assertEqual(names, ['001_schema.sql', '002_seed.sql', '003_roles.sql',
+                                 '004_business_actions.sql', '005_encryption.sql',
+                                 '006_rewrite.sh'])
+
+
+class EncryptionConfiguration(unittest.TestCase):
+    # static checks on the encryption layer (005_encryption.sql and the
+    # transport settings), no database needed
+    sql = read('database/init/005_encryption.sql')
+
+    def test_tcp_connections_must_use_tls(self):
+        rules = [line.split() for line in read('database/pg_hba.conf').splitlines()
+                 if line.strip() and not line.startswith('#')]
+        self.assertTrue(rules)
+        for rule in rules:
+            self.assertIn(rule[0], ('local', 'hostssl'), rule)
+        # trust only on the Unix socket, TLS plus a password on every TCP rule
+        self.assertEqual([r[0] for r in rules if r[-1] == 'trust'], ['local'])
+        self.assertEqual({r[-1] for r in rules if r[0] == 'hostssl'}, {'scram-sha-256'})
+
+    def test_compose_turns_tls_on_and_uses_that_file(self):
+        compose = read('compose.yaml')
+        for setting in ('ssl=on', 'ssl_cert_file=', 'ssl_key_file=',
+                        'ssl_min_protocol_version=TLSv1.2',
+                        'hba_file=/etc/postgresql/pg_hba.conf',
+                        'password_encryption=scram-sha-256', 'log_statement=none'):
+            self.assertIn(setting, compose, setting)
+        self.assertIn('COPY pg_hba.conf /etc/postgresql/pg_hba.conf', read('database/Dockerfile'))
+
+    def test_the_private_key_of_the_certificate_is_not_readable_by_others(self):
+        dockerfile = read('database/Dockerfile')
+        self.assertIn('chmod 600 /etc/postgresql/tls/server.key', dockerfile)
+        self.assertIn('chown postgres:postgres /etc/postgresql/tls/server.key', dockerfile)
+
+    def test_master_key_is_read_from_the_mounted_secret_not_from_a_session_setting(self):
+        self.assertIn("pg_read_binary_file('/run/secrets/master_key')", self.sql)
+        self.assertNotIn('current_setting', self.sql)
+
+    def test_no_key_material_is_stored_in_the_repository_sql(self):
+        # the data keys are generated at initialisation and kept wrapped
+        self.assertIn('gen_random_bytes(32)', self.sql)
+        self.assertIn('vault.master_key(), vault.cipher_options()', self.sql)
+        # the payroll key only ever exists on the client side
+        payroll_key = (ROOT / '.secrets/payroll_key')
+        demo_key = payroll_key.read_text().strip() if payroll_key.exists() else 'payroll-demo-key-2026'
+        self.assertNotIn(demo_key, self.sql)
+        self.assertNotIn(demo_key, read('compose.yaml'))
+
+    def test_encrypted_columns_replace_the_plaintext_ones(self):
+        # the columns of the design keep their names and change type
+        for column in ('email', 'phone', 'cost_price', 'salary'):
+            self.assertRegex(self.sql, rf'ALTER COLUMN {column} TYPE bytea')
+        self.assertNotIn('DROP COLUMN', self.sql)
+        # the constraints that cannot survive on ciphertext are removed
+        for constraint in ('customer_email_key', 'supplier_product_cost_price_check',
+                           'employee_private_salary_check'):
+            self.assertIn(f'DROP CONSTRAINT {constraint}', self.sql)
+        # and the write privileges that would let old statements store plaintext
+        self.assertIn('REVOKE UPDATE (email, phone) ON customer FROM customer_role', self.sql)
+        # and the heap files are rewritten afterwards, outside the transaction
+        rewrite = read('database/init/006_rewrite.sh')
+        for table in ('customer', 'supplier_product', 'employee_private'):
+            self.assertIn(f'VACUUM (FULL, ANALYZE) neumatishop.{table}', rewrite)
+
+    def test_views_over_encrypted_columns_keep_row_level_security(self):
+        self.assertEqual(self.sql.count('WITH (security_invoker = true)'), 2)
+
+    def test_key_store_is_not_reachable_by_business_roles(self):
+        self.assertIn('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA vault FROM PUBLIC', self.sql)
+        self.assertIn('REVOKE ALL ON ALL TABLES IN SCHEMA vault FROM PUBLIC', self.sql)
+        self.assertNotRegex(self.sql, r'(?i)GRANT[^;]*ON SCHEMA vault')
+        self.assertNotRegex(self.sql, r'(?i)TO\s+PUBLIC')
 
 
 class SecuritySqlStatic(unittest.TestCase):
@@ -167,9 +243,17 @@ class SetupScript(unittest.TestCase):
         self.run_setup()
         secrets = self.tmp / '.secrets'
         self.assertEqual(stat.S_IMODE(secrets.stat().st_mode), 0o700)
-        f = secrets / 'db_password'
-        self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
-        self.assertRegex(f.read_text().strip(), r'^[0-9a-f]{64}$')
+        for name in ('db_password', 'master_key'):
+            f = secrets / name
+            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600, name)
+            self.assertRegex(f.read_text().strip(), r'^[0-9a-f]{64}$', name)
+        self.assertNotEqual((secrets / 'db_password').read_text(),
+                            (secrets / 'master_key').read_text())
+        # the payroll key is a fixed demo value: the sample salaries in
+        # 005_encryption.sql were encrypted with it
+        payroll = secrets / 'payroll_key'
+        self.assertEqual(stat.S_IMODE(payroll.stat().st_mode), 0o600)
+        self.assertTrue(payroll.read_text().strip())
         self.assertEqual((self.tmp / '.env').read_text(), read('.env.example'))
 
     def test_is_idempotent_and_preserves_existing_values(self):

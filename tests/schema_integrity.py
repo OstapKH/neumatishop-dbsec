@@ -7,21 +7,27 @@ s = Suite('schema integrity')
 # (label, statement, expected SQLSTATE or 'ok')
 CASES = [
     # customer
-    ('customer email unique', "INSERT INTO customer(first_name,last_name,email) VALUES ('x','x','alice@example.test')", '23505'),
-    ('customer first_name required', "INSERT INTO customer(first_name,last_name,email) VALUES (NULL,'x','n@example.test')", '23502'),
+    # Contact details are encrypted, so e-mail uniqueness is enforced on the
+    # blind index that the trigger derives from the stored ciphertext.
+    ('customer email unique', "INSERT INTO customer(first_name,last_name,email) VALUES ('x','x',vault.seal_contact('alice@example.test'))", '23505'),
+    ('customer email unique ignoring case', "INSERT INTO customer(first_name,last_name,email) VALUES ('x','x',vault.seal_contact('Alice@Example.test'))", '23505'),
+    ('customer first_name required', "INSERT INTO customer(first_name,last_name,email) VALUES (NULL,'x',vault.seal_contact('n@example.test'))", '23502'),
     ('customer email required', "INSERT INTO customer(first_name,last_name,email) VALUES ('x','x',NULL)", '23502'),
-    ('customer id is GENERATED ALWAYS', "INSERT INTO customer(customer_id,first_name,last_name,email) VALUES (99,'x','x','id@example.test')", '428C9'),
+    ('customer id is GENERATED ALWAYS', "INSERT INTO customer(customer_id,first_name,last_name,email) VALUES (99,'x','x',vault.seal_contact('id@example.test'))", '428C9'),
     ('customer id cannot be updated', "UPDATE customer SET customer_id = 99 WHERE customer_id = 1", '428C9'),
     ('customer with orders cannot be deleted', "DELETE FROM customer WHERE customer_id = 1", '23503'),
-    ('valid customer insert', "INSERT INTO customer(first_name,last_name,email) VALUES ('Carol','Example','carol@example.test')", 'ok'),
+    ('valid customer insert', "INSERT INTO customer(first_name,last_name,email) VALUES ('Carol','Example',vault.seal_contact('carol@example.test'))", 'ok'),
     # shop / employee
     ('shop country required', "INSERT INTO shop(name,address,city,postal_code,country_code) VALUES ('x','x','x','x',NULL)", '23502'),
     ('employee shop must exist', "INSERT INTO employee(shop_id,first_name,last_name,work_email) VALUES (99,'x','x','e@example.test')", '23503'),
     ('employee work_email unique', "INSERT INTO employee(shop_id,first_name,last_name,work_email) VALUES (1,'x','x','clara@example.test')", '23505'),
     ('shop with employees cannot be deleted', "DELETE FROM shop WHERE shop_id = 2", '23503'),
-    ('salary non-negative', "INSERT INTO employee_private VALUES (3, -1)", '23514'),
-    ('salary requires an employee', "INSERT INTO employee_private VALUES (99, 1000)", '23503'),
-    ('one salary row per employee', "INSERT INTO employee_private VALUES (1, 1000)", '23505'),
+    # A CHECK constraint cannot read ciphertext: the value rule moved into the
+    # function that encrypts the salary, so a bad amount is refused there.
+    ('salary non-negative', "INSERT INTO employee_private VALUES (3, vault.seal_salary(-1, 'k'))", 'P0001'),
+    ('salary needs the payroll key', "INSERT INTO employee_private VALUES (3, vault.seal_salary(1000, ''))", 'P0001'),
+    ('salary requires an employee', "INSERT INTO employee_private VALUES (99, vault.seal_salary(1000, 'k'))", '23503'),
+    ('one salary row per employee', "INSERT INTO employee_private VALUES (1, vault.seal_salary(1000, 'k'))", '23505'),
     ('employee with salary cannot be deleted', "DELETE FROM employee WHERE employee_id = 1", '23503'),
     # product / stock
     ('product sku unique', "INSERT INTO product(sku,name,brand,price) VALUES ('TYRE-001','x','x',1)", '23505'),
@@ -50,9 +56,10 @@ CASES = [
     ('line order must exist', "INSERT INTO order_line(order_id,product_id,quantity,unit_price) VALUES (99,1,1,1)", '23503'),
     # supplier
     ('supplier email required', "INSERT INTO supplier(name,email) VALUES ('x',NULL)", '23502'),
-    ('supplier cost non-negative', "UPDATE supplier_product SET cost_price = -1 WHERE supplier_id = 1 AND product_id = 1", '23514'),
-    ('supplier product unique', "INSERT INTO supplier_product VALUES (1, 1, 1)", '23505'),
-    ('supplier product needs supplier', "INSERT INTO supplier_product VALUES (99, 1, 1)", '23503'),
+    ('supplier cost non-negative', "UPDATE supplier_product SET cost_price = vault.seal_cost(-1) WHERE supplier_id = 1 AND product_id = 1", 'P0001'),
+    ('supplier cost required', "UPDATE supplier_product SET cost_price = vault.seal_cost(NULL) WHERE supplier_id = 1 AND product_id = 1", 'P0001'),
+    ('supplier product unique', "INSERT INTO supplier_product VALUES (1, 1, vault.seal_cost(1))", '23505'),
+    ('supplier product needs supplier', "INSERT INTO supplier_product VALUES (99, 1, vault.seal_cost(1))", '23503'),
     # promotion
     ('discount must be > 0', "UPDATE promotion SET discount_percent = 0 WHERE promotion_id = 1", '23514'),
     ('discount must be <= 100', "UPDATE promotion SET discount_percent = 100.01 WHERE promotion_id = 1", '23514'),
@@ -111,7 +118,7 @@ CHECKS = [
     ('refunded orders are cancelled',
      "SELECT count(*) FROM sales_order WHERE payment_status = 'REFUNDED' AND status <> 'CANCELLED'", '0'),
     ('identity sequences continue after seed (next customer id)',
-     "WITH c AS (INSERT INTO customer(first_name,last_name,email) VALUES ('n','n','seq@example.test') RETURNING customer_id) SELECT customer_id > 2 FROM c", 't'),
+     "WITH c AS (INSERT INTO customer(first_name,last_name,email) VALUES ('n','n',vault.seal_contact('seq@example.test')) RETURNING customer_id) SELECT customer_id > 2 FROM c", 't'),
     ('identity sequences continue after seed (next order line id)',
      'WITH c AS (INSERT INTO order_line(order_id,product_id,quantity,unit_price) VALUES (3,1,1,1) RETURNING line_id) SELECT line_id > 4 FROM c', 't'),
     ('order defaults', """WITH c AS (INSERT INTO sales_order(customer_id,shop_id,ship_address,ship_city,ship_postal_code,ship_country_code)
