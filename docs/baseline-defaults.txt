@@ -1,0 +1,50 @@
+﻿                                         version                                         
+-----------------------------------------------------------------------------------------
+ PostgreSQL 18.7 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+        name         |    setting    
+---------------------+---------------
+ data_checksums      | on
+ listen_addresses    | *
+ log_connections     | 
+ log_disconnections  | off
+ log_statement       | none
+ logging_collector   | off
+ max_connections     | 100
+ password_encryption | scram-sha-256
+ port                | 5432
+ ssl                 | off
+ statement_timeout   | 0
+(11 rows)
+
+ type  |   database    | user_name |  address  |  auth_method  
+-------+---------------+-----------+-----------+---------------
+ local | {all}         | {all}     |           | trust
+ host  | {all}         | {all}     | 127.0.0.1 | trust
+ host  | {all}         | {all}     | ::1       | trust
+ local | {replication} | {all}     |           | trust
+ host  | {replication} | {all}     | 127.0.0.1 | trust
+ host  | {replication} | {all}     | ::1       | trust
+ host  | {all}         | {all}     | all       | scram-sha-256
+(7 rows)
+
+ rolname  | rolsuper | rolbypassrls | rolcanlogin 
+----------+----------+--------------+-------------
+ postgres | t        | t            | t
+(1 row)
+
+  datname  |               datacl                
+-----------+-------------------------------------
+ postgres  | 
+ template1 | {=c/postgres,postgres=CTc/postgres}
+ template0 | {=c/postgres,postgres=CTc/postgres}
+(3 rows)
+
+                                       List of schemas
+  Name  |       Owner       |           Access privileges            |      Description       
+--------+-------------------+----------------------------------------+------------------------
+ public | pg_database_owner | pg_database_owner=UC/pg_database_owner+| standard public schema
+        |                   | =U/pg_database_owner                   | 
+(1 row)
+
