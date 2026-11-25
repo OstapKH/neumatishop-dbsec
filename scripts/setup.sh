@@ -25,5 +25,13 @@ if [ ! -f .secrets/payroll_key ]; then
     (umask 077; printf '%s\n' 'payroll-demo-key-2026' > .secrets/payroll_key)
 fi
 
-chmod 600 .secrets/db_password .secrets/master_key .secrets/payroll_key
+# The administrator password is read by the entrypoint while it still runs as
+# root, so 0600 is enough for it. The master key is different: it is read by
+# the PostgreSQL server process itself, which runs as the unprivileged postgres
+# account inside the container, and a bind-mounted file keeps the ownership it
+# has on the host. It therefore has to be readable by others, or the server
+# cannot decrypt anything. On a shared machine the key would instead be owned
+# by the account the database runs as, or delivered by a secrets manager.
+chmod 600 .secrets/db_password .secrets/payroll_key
+chmod 644 .secrets/master_key
 printf '%s\n' 'Local configuration ready. Start PostgreSQL with: make up'

@@ -245,8 +245,13 @@ class SetupScript(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(secrets.stat().st_mode), 0o700)
         for name in ('db_password', 'master_key'):
             f = secrets / name
-            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600, name)
             self.assertRegex(f.read_text().strip(), r'^[0-9a-f]{64}$', name)
+        # The entrypoint reads the password while still root, so it stays 0600.
+        # The master key is read by the server process itself, as the postgres
+        # account inside the container, and a bind-mounted file keeps its host
+        # ownership: it has to be readable by others or nothing can be decrypted.
+        self.assertEqual(stat.S_IMODE((secrets / 'db_password').stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((secrets / 'master_key').stat().st_mode), 0o644)
         self.assertNotEqual((secrets / 'db_password').read_text(),
                             (secrets / 'master_key').read_text())
         # the payroll key is a fixed demo value: the sample salaries in

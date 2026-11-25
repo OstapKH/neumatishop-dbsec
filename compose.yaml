@@ -3,7 +3,7 @@ services:
   db:
     build:
       context: ./database
-    command:                                              # <<< NEW (a) starts
+    command:                                              
       - postgres
       - -c
       - ssl=on
