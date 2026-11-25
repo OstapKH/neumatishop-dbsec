@@ -34,28 +34,32 @@
 \draw[rklink] (prod) -- (promo); \draw[rklink] (sup) -- (offer);
 \draw[rklink] (prod.east) -- ++(.45,0) |- (offer.east);
 % Threat tags
-\node[rktag,anchor=south east] at (cust.north east)  {T1 T15};
-\node[rktag,anchor=south east] at (order.north east) {T1 T2 T7};
-\node[rktag,anchor=south east] at (line.north east)  {T1 T2};
-\node[rktag,anchor=south east] at (emp.north east)   {T2 D1};
-\node[rktag,anchor=south east] at (prod.north east)  {T3 D5};
-\node[rktag,anchor=south east] at (priv.north east)  {T4 T11};
-\node[rktag,anchor=south east] at (stock.north east) {T2 T7};
-\node[rktag,anchor=south east] at (promo.north east) {T3};
-\node[rktag,anchor=south east] at (sup.north east)   {D4};
-\node[rktag,anchor=south east] at (offer.north east) {D4 T11};
-\node[rktag,anchor=north west] at (cust.south west)  {D1};
+\node[rktag,anchor=south east] at (cust.north east)  {T9 T10 T15};
+\node[rktag,anchor=south east] at (order.north east) {T8 T9 T11};
+\node[rktag,anchor=south east] at (line.north east)  {T8 T9};
+\node[rktag,anchor=south east] at (emp.north east)   {T10};
+\node[rktag,anchor=south east] at (prod.north east)  {T12};
+\node[rktag,anchor=south east] at (priv.north east)  {T4 T13};
+\node[rktag,anchor=south east] at (stock.north east) {T11 T14};
+\node[rktag,anchor=south east] at (promo.north east) {T12};
+\node[rktag,anchor=south east] at (sup.north east)   {T11};
+\node[rktag,anchor=south east] at (offer.north east) {T4 T13};
 % Instance-wide risks
 \node[draw,dashed,rounded corners=2pt,text width=4.6cm,align=left,font=\scriptsize,anchor=north west]
  (inst) at (8.15,-9.35) {\textsf{\textbf{Whole instance}}\\
- T8 local \texttt{trust} on socket\\T10 no TLS \quad T12 no audit log\\
- T11 volume and backups in clear\\T13 no WAL archiving\\T16 admin bypasses RLS};
+ T1 \texttt{trust} on the local socket\\
+ T2 admin bypasses RLS\\
+ T3 no TLS\quad T5 no audit log\\
+ T6 \texttt{PUBLIC} database rights\\
+ T7 no timeouts or limits\\
+ T16 demo passwords in Git\\
+ T17 no backups or WAL archiving};
 % Legend
-\begin{scope}[shift={(0,-12.4)}]
+\begin{scope}[shift={(0,-13.2)}]
 \foreach \s/\l/\x in {rkrestricted/Restricted/0,rkconfidential/Confidential/3.2,rkinternal/Internal/6.6,rkpublic/Public/9.6}{
  \node[\s,minimum width=.45cm,minimum height=.32cm] at (\x,0) {};
  \node[anchor=west,font=\scriptsize] at (\x+.32,0) {\l};}
 \node[rktag,anchor=west] at (11.1,0) {Tn};
-\node[anchor=west,font=\scriptsize] at (11.6,0) {threat / design risk};
+\node[anchor=west,font=\scriptsize] at (11.6,0) {threat ID (Table~\ref{tab:threats})};
 \end{scope}
 \end{tikzpicture}
