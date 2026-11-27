@@ -160,7 +160,17 @@ SELECT vault.seal_contact('same@example.test')
 \item Three \textbf{data keys} --- \field{contact}, \field{cost} and \field{index} --- are generated at initialisation and stored in \field{vault.data_key}, each wrapped with the master key. One key per purpose means a role that may decrypt cost prices cannot decrypt customer contacts with the same wrapper.
 \end{itemize}
 
-Business roles never see any of this. They call \field{SECURITY DEFINER} wrappers in the \field{neumatishop} schema, granted exactly to the roles that may already read the plaintext, and read two views:
+Business roles never see any of this. They call \field{SECURITY DEFINER} wrappers in the \field{neumatishop} schema, granted exactly to the roles that may already read the plaintext, and read two views.
+
+A wrapper that simply took a \field{bytea} and returned its plaintext would be a decryption oracle: a caller who obtained ciphertext from somewhere else --- a stolen dump is exactly the case the column encryption exists for --- could feed it back and have the server decrypt it under a legitimate login. Each wrapper therefore identifies the row it is being asked about, and decrypts only a value that this row actually holds, for a caller entitled to that row under the rules of Section~\ref{sec:ac}:
+
+\begin{lstlisting}
+-- Bob's ciphertext, handed to the function by Alice
+SELECT neumatishop.decrypt_contact(2, '\xc30d04...'::bytea);
+-- ERROR:  Not allowed to read that contact detail
+\end{lstlisting}
+
+The policies still decide which rows a view returns; this is a second check, on the value itself. The views pass the identifying columns:
 
 \begin{lstlisting}
 CREATE VIEW customer_contact WITH (security_invoker = true) AS
@@ -191,7 +201,9 @@ WHERE email_index = neumatishop.email_index('alice@example.test');
 
 A trigger derives the index from the ciphertext actually stored, on every insert and every update of \field{email}, so the two columns cannot drift apart whoever writes the row. Normalising to lower case also makes uniqueness case-insensitive, which the plaintext column was not.
 
-What it costs is honest to state. A deterministic value leaks equality: an observer with the table can see that two customers share an address, which the \field{UNIQUE} constraint announced anyway, and somebody who can run queries can test a guessed address and learn whether it exists --- the same oracle the old unique constraint gave. It cannot be reversed without $k_{\text{index}}$, and row-level security still decides which rows come back. What it cannot do is ranges, prefixes or sorting: \field{ORDER BY email} is gone, and staff sort customers by name instead.
+What it costs is honest to state. A deterministic value leaks equality: an observer with the table can see that two customers share an address, which the \field{UNIQUE} constraint announced anyway, and somebody who can run queries can test a guessed address and learn whether it exists --- the same oracle the old unique constraint gave. It cannot be reversed without $k_{\text{index}}$, and row-level security still decides which rows come back. The function that computes an index is that oracle in miniature, so it is granted to sales staff, who look customers up, and not to customers, who have one record and reach it through the view.
+
+For the same reason a refused address change answers \field{That e-mail address cannot be used} rather than letting the uniqueness error through: the database's own message names the address and the constraint, and so confirms that an account holds it. What it cannot do is ranges, prefixes or sorting: \field{ORDER BY email} is gone, and staff sort customers by name instead.
 
 \subsection{Salaries: a key the server never holds}
 Everything above protects data from people who are not the administrator. Salaries are the one field where that is not enough: our administrator owns every object, is exempt from row-level security, and can read any key the server can read. The only way to keep payroll from that account is to keep the key off the server.
@@ -217,7 +229,15 @@ SELECT employee_id, left(encode(salary, 'hex'), 24) FROM employee_private;
 
 This adds one row to the access matrix of Section~\ref{sec:ac}: \field{payroll_role} (demo login \field{hr}) holds \field{SELECT} and \field{UPDATE (salary)} on \field{employee_private} --- that is, access to the ciphertext --- plus \field{EXECUTE} on the three payroll functions. It holds nothing on customers, orders or stock, and no other role gained anything.
 
-\textbf{Limitation.} The key is used by the server while the statement runs: for that moment it is in the backend's memory and in that backend's query text. A superuser who is actively attacking at the right moment --- turning statement logging on, reading \field{pg_stat_activity}, attaching a debugger --- can capture it. The design protects payroll against anyone who reads the stored data, backups included, not against an administrator who is watching HR work. We reduce the exposure where we can: \field{log_statement} is \field{none}, so statements never reach the log, and PostgreSQL already hides the query text of other sessions from non-superusers.
+\textbf{Getting the key there safely.} A key the client sends with every call has three ways of escaping before it is ever used, and \field{log_statement = none} answers none of them. PostgreSQL logs any statement that \emph{fails}, through \field{log_min_error_statement}, which defaults to \field{error}; a mistyped salary was therefore enough to write the key into the server log:
+
+\begin{lstlisting}
+STATEMENT:  SELECT neumatishop.set_salary(3, -1, 'payroll-demo-key-2026')
+\end{lstlisting}
+
+The client now sends the key as a bind parameter instead of pasting it into the statement, so the same failure logs \field{SELECT neumatishop.set\_salary(\$1, \$2, \$3)}; \field{log_parameter_max_length} and \field{log_parameter_max_length_on_error} are both zero, so the parameter is not logged either. The key is read on standard input rather than passed as a command-line argument, where \field{ps} would show it to every user of the machine. And the two arguments the script does interpolate are checked to be a whole number and an amount, because an unchecked argument would run as the \field{hr} login.
+
+\textbf{Limitation.} While the statement runs, the key is in the server's memory. A superuser who is actively attacking at that moment --- raising the logging level, attaching a debugger --- can still capture it. The design protects payroll against anyone who reads the stored data, backups included, not against an administrator who is watching HR work. PostgreSQL does at least hide the query text of other sessions from non-superusers.
 
 \subsection{Key management}\label{sec:keys}
 Every key, where it lives and how it changes is listed in Table~\ref{tab:keys}. Rotation is where the two-level hierarchy earns its place: replacing the master key rewraps three rows and touches no data at all.
@@ -259,12 +279,13 @@ Measured on the sample instance (62 customers, 71 supplier offers, 17 salaries):
 \item The certificate is self-signed, so TLS protects against listening but not against a well-placed impostor until a CA-signed certificate is mounted.
 \item A compromised business login still reads, decrypted, whatever its role and the policies allow. Encryption narrows what each role can decrypt; it does not replace Section~\ref{sec:ac}.
 \item The administrator can read everything except salaries, and can read those too if they attack while HR is working.
-\item The blind index leaks equality of addresses, by construction.
+\item The blind index leaks equality of addresses, by construction, and a role that may compute one can test a guessed address against the rows it is allowed to see.
+\item A refused address change still tells the caller that the address is unavailable, even though it no longer says why. Removing that signal entirely would mean accepting the change and reporting success, which would be a lie to the customer.
 \item The master key is readable by the server process, so an attacker with code execution on the running container reaches it. Protecting against that needs a key-management service that releases keys to a verified process, which is out of scope here.
 \item Our demo keys and passwords are in the repository and must be replaced before any real use.
 \end{itemize}
 
 \subsection{How it is checked}
-\field{tests/encryption.py} runs 179 assertions against a fresh instance, over TLS, as the real logins, rolling back every write. It is part of \field{make test-fresh}. It checks, in order: that every login negotiates TLS~1.2 or~1.3 and that an unencrypted connection is refused for all of them, including the administrator; that no plaintext is left in the three migrated columns and that the plaintext columns are gone rather than hidden; that encryption is randomised and the blind index deterministic; that each role decrypts its own class of data and nothing else, and that nobody but the administrator can reach schema \field{vault}; that contact changes go through the function, keep the blind index in step and cannot take over another customer's address; that the payroll reads only with the right key, that a wrong key neither reads nor overwrites, and that no other role reaches it; that a single flipped byte in any of the three encrypted columns is refused instead of decrypted; and that every key rotation leaves the data readable while changing the stored bytes.
+\field{tests/encryption.py} runs 187 assertions against a fresh instance, over TLS, as the real logins, rolling back every write. It is part of \field{make test-fresh}. It checks, in order: that every login negotiates TLS~1.2 or~1.3 and that an unencrypted connection is refused for all of them, including the administrator; that no plaintext is left in the migrated columns and that each of them is stored as \field{bytea} with no write privilege left on it; that encryption is randomised and the blind index deterministic; that each role decrypts its own class of data and nothing else, that a wrapper refuses ciphertext belonging to a row the caller may not see, and that nobody but the administrator can reach schema \field{vault}; that contact changes go through the function, keep the blind index in step, and are refused without naming an address that is already taken; that the payroll reads only with the right key, that a wrong key neither reads nor overwrites, and that no other role reaches it; that a single flipped byte in any of the three encrypted columns is refused instead of decrypted; and that every key rotation leaves the data readable while changing the stored bytes.
 
 The other suites were updated for the new columns and still pass unchanged otherwise, which is the useful part: the access-control results of Section~\ref{sec:ac} are the same with the data encrypted.

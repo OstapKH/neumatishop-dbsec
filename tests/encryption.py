@@ -68,12 +68,12 @@ admin("SELECT current_setting('ssl')", 'on', 'the server has TLS enabled')
 # messages (0xc3 = symmetric-key encrypted session key packet).
 # The value never appears inside its own ciphertext.
 admin("""SELECT count(*) FROM customer
-         WHERE strpos(encode(email, 'escape'), neumatishop.decrypt_contact(email)) > 0
+         WHERE strpos(encode(email, 'escape'), vault.open_contact(email)) > 0
             OR strpos(encode(email, 'escape'),
-                      split_part(neumatishop.decrypt_contact(email), '@', 1)) > 0""",
+                      split_part(vault.open_contact(email), '@', 1)) > 0""",
       0, 'no readable e-mail is left in the customer table')
 admin("""SELECT count(*) FROM customer WHERE phone IS NOT NULL
-           AND strpos(encode(phone, 'escape'), neumatishop.decrypt_contact(phone)) > 0""",
+           AND strpos(encode(phone, 'escape'), vault.open_contact(phone)) > 0""",
       0, 'no readable telephone number is left in the customer table')
 admin("SELECT count(*) FROM customer WHERE get_byte(email, 0) <> 195", 0,
       'every stored e-mail is an OpenPGP message')
@@ -142,13 +142,13 @@ login('inventory', """SELECT cost_price FROM neumatishop.supplier_offer
       '65.00', 'a decrypted cost price matches the seeded value')
 
 # Separate keys per purpose: a wrapper only opens its own class of data.
-denied('inventory', "SELECT neumatishop.decrypt_contact(email) FROM neumatishop.customer",
+denied('inventory', "SELECT neumatishop.decrypt_contact(customer_id, email) FROM neumatishop.customer",
        'decrypting customer contacts')
-denied('alice', "SELECT neumatishop.decrypt_cost(cost_price) FROM neumatishop.supplier_product",
+denied('alice', "SELECT neumatishop.decrypt_cost(supplier_id, product_id, cost_price) FROM neumatishop.supplier_product",
        'decrypting cost prices')
 for user in ('manager', 'higher_manager'):
-    denied(user, "SELECT neumatishop.decrypt_contact('\\x00'::bytea)", 'decrypting contacts')
-    denied(user, "SELECT neumatishop.decrypt_cost('\\x00'::bytea)", 'decrypting cost prices')
+    denied(user, "SELECT neumatishop.decrypt_contact(1, '\\x00'::bytea)", 'decrypting contacts')
+    denied(user, "SELECT neumatishop.decrypt_cost(1, 1, '\\x00'::bytea)", 'decrypting cost prices')
     denied(user, "SELECT * FROM neumatishop.customer_contact", 'reading the contact view')
     denied(user, "SELECT * FROM neumatishop.supplier_offer", 'reading the offer view')
 
@@ -171,22 +171,42 @@ for user in ('alice', 'bob'):
 login('alice', """BEGIN; SELECT neumatishop.update_my_contact('alice.new@example.test', '+352 1');
                   SELECT email || ',' || phone FROM neumatishop.customer_contact; ROLLBACK;""",
       'alice.new@example.test,+352 1', 'changes own contact details through the function')
-login('alice', """BEGIN; SELECT neumatishop.update_my_contact('alice.new@example.test', NULL);
-                  SELECT count(*) FROM neumatishop.customer
-                  WHERE email_index = neumatishop.email_index('alice.new@example.test'); ROLLBACK;""",
+admin("""SET SESSION AUTHORIZATION alice;
+         SELECT neumatishop.update_my_contact('alice.new@example.test', NULL);
+         RESET SESSION AUTHORIZATION;
+         SELECT count(*) FROM customer
+         WHERE email_index = vault.contact_index('alice.new@example.test')""",
       1, 'the blind index follows the new value automatically')
+# The refusal must not confirm that an account already holds the address.
 fails('alice', "SELECT neumatishop.update_my_contact('bob@example.test', NULL)",
-      'duplicate key', 'cannot take over another customer address')
+      'cannot be used', 'cannot take over another customer address')
 fails('alice', "SELECT neumatishop.update_my_contact('BOB@Example.test', NULL)",
-      'duplicate key', 'cannot take it over by changing the capitals either')
+      'cannot be used', 'cannot take it over by changing the capitals either')
+p = as_login('alice', "SELECT neumatishop.update_my_contact('bob@example.test', NULL)")
+s.check('alice: the refusal names neither the address nor the constraint',
+        'bob@example.test' not in p.stderr and 'duplicate key' not in p.stderr.lower(), True)
 fails('alice', "SELECT neumatishop.update_my_contact('not-an-address', NULL)",
       'not a valid e-mail', 'rejects a malformed address')
 fails('alice', "SELECT neumatishop.update_my_contact('', NULL)",
       'e-mail address is required', 'rejects an empty address')
-login('alice', "SELECT customer_id FROM neumatishop.customer WHERE email_index = neumatishop.email_index('alice@example.test')",
-      1, 'finds own record through the blind index')
-login('alice', "SELECT count(*) FROM neumatishop.customer WHERE email_index = neumatishop.email_index('bob@example.test')",
-      0, 'the blind index of another customer still returns no row')
+# Computing a blind index is itself a small oracle against a leaked table, so
+# only the staff who look customers up may do it.
+denied('alice', "SELECT neumatishop.email_index('bob@example.test')", 'computing a blind index')
+login('sales_central', "SELECT customer_id FROM neumatishop.customer WHERE email_index = neumatishop.email_index('alice@example.test')",
+      1, 'finds a customer of its own shop through the blind index')
+# A customer of no interest to the north shop stays invisible to it, however
+# the lookup is phrased: the index is a filter, not a way around the policies.
+hidden = as_admin("""SELECT c.customer_id || ' ' || vault.open_contact(c.email)
+    FROM neumatishop.customer c
+    WHERE NOT EXISTS (SELECT 1 FROM neumatishop.sales_order o
+                      WHERE o.customer_id = c.customer_id
+                        AND o.shop_id = (SELECT shop_id FROM neumatishop.employee
+                                         WHERE login_role = 'sales_north'))
+    ORDER BY c.customer_id LIMIT 1""").stdout.split()
+login('sales_north', f"SELECT count(*) FROM neumatishop.customer WHERE email_index = neumatishop.email_index('{hidden[1]}')",
+      0, 'the blind index does not reach past row-level security')
+login('sales_north', f"SELECT count(*) FROM neumatishop.customer WHERE customer_id = {hidden[0]}",
+      0, 'and that customer is indeed invisible to it')
 
 # An unmapped login gets nothing, as in Section 4.
 setup = ("CREATE ROLE enc_unlinked LOGIN; "
@@ -251,12 +271,12 @@ for user in USERS:
 # OpenPGP carries an integrity check, so a modified value cannot be decrypted
 # into something else: it is refused.
 p = as_admin("""SET search_path = neumatishop, pg_catalog; BEGIN;
-    SELECT neumatishop.decrypt_contact(set_byte(email, 40, get_byte(email, 40) # 1))
+    SELECT vault.open_contact(set_byte(email, 40, get_byte(email, 40) # 1))
     FROM customer WHERE customer_id = 1; ROLLBACK;""")
 s.check('a tampered e-mail ciphertext is refused, not decrypted into something else',
         bool(p.returncode and 'Wrong key or corrupt data' in p.stderr), True)
 p = as_admin("""SET search_path = neumatishop, pg_catalog; BEGIN;
-    SELECT neumatishop.decrypt_cost(set_byte(cost_price, 30, get_byte(cost_price, 30) # 255))
+    SELECT vault.open_cost(set_byte(cost_price, 30, get_byte(cost_price, 30) # 255))
     FROM supplier_product LIMIT 1; ROLLBACK;""")
 s.check('a tampered cost price is refused', 'Wrong key or corrupt data' in p.stderr, True)
 p = as_admin(f"""SET search_path = neumatishop, pg_catalog; BEGIN;
@@ -294,14 +314,14 @@ admin("""CREATE TEMP TABLE before AS SELECT customer_id, email_index FROM custom
          SELECT vault.rotate_data_key('contact') IS NOT NULL;
          SELECT count(*) FROM customer c JOIN before b USING (customer_id)
          WHERE c.email_index <> b.email_index;
-         SELECT neumatishop.decrypt_contact(email) FROM customer WHERE customer_id = 1""",
+         SELECT vault.open_contact(email) FROM customer WHERE customer_id = 1""",
       't\n0\nalice@example.test',
       'rotating the contact key leaves the blind index and the plaintext unchanged')
 admin("""CREATE TEMP TABLE before AS SELECT customer_id, email_index FROM customer;
          SELECT vault.rotate_data_key('index') IS NOT NULL;
          SELECT count(*) FROM customer c JOIN before b USING (customer_id)
          WHERE c.email_index = b.email_index;
-         SELECT count(*) FROM customer WHERE email_index = neumatishop.email_index('alice@example.test')""",
+         SELECT count(*) FROM customer WHERE email_index = vault.contact_index('alice@example.test')""",
       't\n0\n1', 'rotating the index key rebuilds every blind index and lookups keep working')
 admin("""SELECT vault.rotate_data_key('cost') IS NOT NULL;
          SELECT cost_price FROM neumatishop.supplier_offer WHERE supplier_id = 1 AND product_id = 1""",
@@ -314,7 +334,7 @@ admin("""CREATE TEMP TABLE before AS SELECT customer_id, email FROM customer;
          SELECT vault.rewrap_data_keys(vault.master_key());
          SELECT count(*) FROM customer c JOIN before b USING (customer_id)
          WHERE c.email <> b.email;
-         SELECT neumatishop.decrypt_contact(email) FROM customer WHERE customer_id = 1""",
+         SELECT vault.open_contact(email) FROM customer WHERE customer_id = 1""",
       '3\n0\nalice@example.test',
       'rewrapping the data keys leaves the encrypted columns alone')
 p = as_admin("SET search_path = neumatishop, pg_catalog; BEGIN; SELECT vault.rewrap_data_keys('wrong-master'); ROLLBACK;")

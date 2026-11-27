@@ -169,6 +169,39 @@ class EncryptionConfiguration(unittest.TestCase):
         for table in ('customer', 'supplier_product', 'employee_private'):
             self.assertIn(f'VACUUM (FULL, ANALYZE) neumatishop.{table}', rewrite)
 
+    def test_the_payroll_key_never_reaches_a_log_or_the_process_list(self):
+        script = read('scripts/payroll.sh')
+        # bound as a parameter, so a failing statement is logged as $1 and not
+        # with the key in it (log_min_error_statement logs failures by default)
+        self.assertIn('\\bind', script)
+        self.assertNotIn("-v key=", script)
+        # read on standard input, so it is not an argument anybody can see in ps
+        self.assertIn('-f -', script)
+        self.assertNotRegex(script, r'psql[^\n]*\$key')
+        # and the server is told not to log parameters either
+        compose = read('compose.yaml')
+        self.assertIn('log_parameter_max_length=0', compose)
+        self.assertIn('log_parameter_max_length_on_error=0', compose)
+
+    def test_payroll_arguments_are_checked_before_they_reach_sql(self):
+        script = read('scripts/payroll.sh')
+        self.assertIn('is_id()', script)
+        self.assertIn('is_amount()', script)
+        for guard in ('is_id "$2"', 'is_amount "$3"'):
+            self.assertIn(guard, script)
+
+    def test_decryption_wrappers_do_not_accept_arbitrary_ciphertext(self):
+        # a wrapper taking only bytea would decrypt anything handed to it,
+        # including ciphertext lifted from a stolen dump
+        self.assertIn('decrypt_contact(p_customer bigint, p_value bytea)', self.sql)
+        self.assertIn('decrypt_cost(p_supplier bigint, p_product bigint, p_value bytea)', self.sql)
+        self.assertIn('Not allowed to read that contact detail', self.sql)
+        self.assertIn('Not allowed to read that cost price', self.sql)
+
+    def test_a_taken_address_is_refused_without_naming_it(self):
+        self.assertIn('EXCEPTION WHEN unique_violation THEN', self.sql)
+        self.assertIn("RAISE EXCEPTION 'That e-mail address cannot be used'", self.sql)
+
     def test_views_over_encrypted_columns_keep_row_level_security(self):
         self.assertEqual(self.sql.count('WITH (security_invoker = true)'), 2)
 

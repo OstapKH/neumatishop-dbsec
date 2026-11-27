@@ -297,20 +297,57 @@ COMMENT ON COLUMN employee_private.salary IS
 -- Wrappers in schema neumatishop, so no business role needs any privilege in
 -- schema vault. Each is granted to the roles that already see the plaintext
 -- under the access-control rules of Section 4.
-CREATE FUNCTION decrypt_contact(p_value bytea) RETURNS text
-LANGUAGE sql STABLE SECURITY DEFINER
+-- A decryption wrapper that takes any bytea is an oracle: a caller who obtains
+-- ciphertext elsewhere, from a stolen dump for instance, could feed it back and
+-- have the server decrypt it. These wrappers therefore decrypt only a value
+-- that the named row actually holds, and only for a caller entitled to that row
+-- under the rules of Section 4. The row-level policies still filter what the
+-- views return; this is the second check, on the value itself.
+CREATE FUNCTION decrypt_contact(p_customer bigint, p_value bytea) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, neumatishop
-AS $$ SELECT vault.open_contact(p_value) $$;
+AS $$
+BEGIN
+    IF p_value IS NULL THEN
+        RETURN NULL;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM neumatishop.customer c
+        WHERE c.customer_id = p_customer
+          AND (c.email = p_value OR c.phone = p_value)
+          AND (c.customer_id = neumatishop.current_customer_id()
+               OR EXISTS (SELECT 1 FROM neumatishop.sales_order o
+                          WHERE o.customer_id = c.customer_id
+                            AND o.shop_id = neumatishop.current_shop_id()))
+    ) THEN
+        RAISE EXCEPTION 'Not allowed to read that contact detail';
+    END IF;
+    RETURN vault.open_contact(p_value);
+END $$;
 
 CREATE FUNCTION email_index(p_email text) RETURNS bytea
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, neumatishop
 AS $$ SELECT vault.contact_index(p_email) $$;
 
-CREATE FUNCTION decrypt_cost(p_value bytea) RETURNS numeric
-LANGUAGE sql STABLE SECURITY DEFINER
+CREATE FUNCTION decrypt_cost(p_supplier bigint, p_product bigint, p_value bytea)
+RETURNS numeric
+LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, neumatishop
-AS $$ SELECT vault.open_cost(p_value) $$;
+AS $$
+BEGIN
+    IF p_value IS NULL THEN
+        RETURN NULL;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM neumatishop.supplier_product sp
+        WHERE sp.supplier_id = p_supplier AND sp.product_id = p_product
+          AND sp.cost_price = p_value
+    ) THEN
+        RAISE EXCEPTION 'Not allowed to read that cost price';
+    END IF;
+    RETURN vault.open_cost(p_value);
+END $$;
 
 CREATE FUNCTION encrypt_cost(p_value numeric) RETURNS bytea
 LANGUAGE sql VOLATILE SECURITY DEFINER
@@ -323,12 +360,13 @@ AS $$ SELECT vault.seal_cost(p_value) $$;
 -- every customer would read every row.
 CREATE VIEW customer_contact WITH (security_invoker = true) AS
 SELECT customer_id, first_name, last_name,
-       decrypt_contact(email) AS email,
-       decrypt_contact(phone) AS phone
+       decrypt_contact(customer_id, email) AS email,
+       decrypt_contact(customer_id, phone) AS phone
 FROM customer;
 
 CREATE VIEW supplier_offer WITH (security_invoker = true) AS
-SELECT supplier_id, product_id, decrypt_cost(cost_price) AS cost_price
+SELECT supplier_id, product_id,
+       decrypt_cost(supplier_id, product_id, cost_price) AS cost_price
 FROM supplier_product;
 
 COMMENT ON VIEW customer_contact IS 'Decrypted contact details; row-level security of customer still applies.';
@@ -354,10 +392,16 @@ BEGIN
         RAISE EXCEPTION 'That is not a valid e-mail address';
     END IF;
 
-    UPDATE neumatishop.customer
-       SET email = vault.seal_contact(p_email),
-           phone = vault.seal_contact(p_phone)
-     WHERE customer_id = v_customer;
+    BEGIN
+        UPDATE neumatishop.customer
+           SET email = vault.seal_contact(p_email),
+               phone = vault.seal_contact(p_phone)
+         WHERE customer_id = v_customer;
+    EXCEPTION WHEN unique_violation THEN
+        -- The uniqueness error names the address and so confirms that an
+        -- account holds it. Answer the same way whatever the reason is.
+        RAISE EXCEPTION 'That e-mail address cannot be used';
+    END;
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -506,7 +550,8 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA vault FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA vault FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION
-    decrypt_contact(bytea), email_index(text), decrypt_cost(bytea),
+    decrypt_contact(bigint, bytea), email_index(text),
+    decrypt_cost(bigint, bigint, bytea),
     encrypt_cost(numeric), update_my_contact(text, text),
     payroll_report(text), set_salary(bigint, numeric, text),
     rotate_payroll_key(text, text)
@@ -515,12 +560,16 @@ REVOKE ALL ON FUNCTION
 -- Customers: their own contact details. Sales staff: the contacts of customers
 -- who ordered from their shop. Row-level security decides which rows; these
 -- grants only decide who may read a plaintext value at all.
-GRANT EXECUTE ON FUNCTION decrypt_contact(bytea) TO customer_role, sales_role;
-GRANT EXECUTE ON FUNCTION email_index(text) TO customer_role, sales_role;
+GRANT EXECUTE ON FUNCTION decrypt_contact(bigint, bytea) TO customer_role, sales_role;
+-- Only staff look a customer up by address; a customer has one record and
+-- reaches it through the view. Computing blind indexes is itself a small
+-- oracle against a leaked table, so it is granted no wider than needed.
+GRANT EXECUTE ON FUNCTION email_index(text) TO sales_role;
 GRANT SELECT ON customer_contact TO customer_role, sales_role;
 GRANT EXECUTE ON FUNCTION update_my_contact(text, text) TO customer_role;
 
-GRANT EXECUTE ON FUNCTION decrypt_cost(bytea), encrypt_cost(numeric) TO inventory_role;
+GRANT EXECUTE ON FUNCTION decrypt_cost(bigint, bigint, bytea), encrypt_cost(numeric)
+    TO inventory_role;
 GRANT SELECT ON supplier_offer TO inventory_role;
 
 GRANT EXECUTE ON FUNCTION payroll_report(text) TO payroll_role;

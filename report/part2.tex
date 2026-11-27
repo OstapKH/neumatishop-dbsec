@@ -53,8 +53,6 @@ We installed PostgreSQL~18.7 locally with the official Docker image \field{postg
 
 We kept the default settings of the image. The only changes are the ones needed so that different people can use the database with their own accounts: logins over TCP require a password (\texttt{-{}-auth-host=scram-sha-256}), the administrator is named \field{neumatishop_admin} with a random password passed as a Docker secret, and each person in the shop gets a separate login role (Section~\ref{sec:ac}).
 
-\input{sections/installation-review.tex}
-
 \clearpage
 \section{Design and threats}\label{sec:threats}
 
@@ -117,8 +115,6 @@ Read catalogue and shops & Everyone & Low & Public information.\\
 \bottomrule
 \end{longtable}
 }
-
-\input{sections/threats.tex}
 
 \clearpage
 \section{Access control}\label{sec:ac}
@@ -330,7 +326,7 @@ SELECT * FROM employee_private;
 \field{rls_scenarios.py} & 54 & Customer and shop isolation; unlinked and re-linked logins.\\
 \field{attack_surface.py} & 310 & Escalation attempts, leaky functions, server file access, wrong passwords.\\
 \field{security_catalog.py} & 202 & Role attributes, exact policy set, function settings, \field{PUBLIC} rights.\\
-\field{encryption.py} & 179 & TLS, what is stored, who may decrypt, integrity, key rotation (Section~\ref{sec:crypto}).\\
+\field{encryption.py} & 187 & TLS, what is stored, who may decrypt, integrity, key rotation (Section~\ref{sec:crypto}).\\
 \field{business_actions.py} & 43 & Business functions enforce customer and shop rules.\\
 \field{cancellation.py} & 29 & Cancellation limits, including another shop's order.\\
 \field{concurrency.py} & 175 & Locks and isolation levels under concurrent sessions.\\
@@ -345,7 +341,7 @@ The administrator can also inspect the configuration directly: \texttt{\textback
 
 \clearpage
 \addcontentsline{toc}{section}{References}
-\begin{thebibliography}{99}
+\begin{thebibliography}{9}
 \raggedright
 \bibitem{brief} University of Luxembourg. \emph{Database Security Project}, 2026. Supplied project brief, Part~2 sections 2--4.
 \bibitem{image} Docker Official Images. \emph{postgres}. \url{https://hub.docker.com/_/postgres}
@@ -357,6 +353,5 @@ The administrator can also inspect the configuration directly: \texttt{\textback
 \bibitem{ssl} PostgreSQL Global Development Group. \emph{Secure TCP/IP Connections with SSL}. \url{https://www.postgresql.org/docs/current/ssl-tcp.html}
 \bibitem{views} PostgreSQL Global Development Group. \emph{CREATE VIEW: Rules and Privileges}. \url{https://www.postgresql.org/docs/current/sql-createview.html}
 \bibitem{rfc4880} J. Callas, L. Donnerhacke, H. Finney, D. Shaw and R. Thayer. \emph{OpenPGP Message Format}, RFC~4880, 2007. \url{https://www.rfc-editor.org/rfc/rfc4880}
-\input{sections/refs-installation-threats.tex}
 \end{thebibliography}
 \end{document}
