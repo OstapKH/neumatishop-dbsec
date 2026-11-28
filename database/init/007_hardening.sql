@@ -119,6 +119,11 @@ BEGIN
                    current_database(), '60s');
     EXECUTE format('ALTER DATABASE %I SET idle_session_timeout = %L', current_database(), '15min');
     EXECUTE format('ALTER DATABASE %I CONNECTION LIMIT 50', current_database());
+    -- Convenience, not a security control: the tables live in schema
+    -- neumatishop, so every session finds them without a schema prefix.
+    -- Safe because nobody can create objects in public, and every function
+    -- pins its own search_path.
+    EXECUTE format('ALTER DATABASE %I SET search_path = neumatishop, pg_catalog', current_database());
     EXECUTE format('ALTER ROLE %I IN DATABASE %I SET statement_timeout = 0',
                    current_user, current_database());
     EXECUTE format('ALTER ROLE %I IN DATABASE %I SET idle_in_transaction_session_timeout = 0',

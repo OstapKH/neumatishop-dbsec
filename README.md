@@ -31,10 +31,10 @@ files are ignored by Git. The connection defaults are:
 - Password: the value in `.secrets/db_password`
 - TLS: required for every TCP connection (`sslmode=disable` is refused)
 
-Inside `psql`, explore the eleven tables:
+Inside `psql`, explore the eleven tables (the database's default `search_path`
+already points to the `neumatishop` schema):
 
 ```sql
-SET search_path = neumatishop, pg_catalog;
 \dt
 SELECT * FROM sales_order;
 SELECT * FROM order_line;
@@ -216,6 +216,9 @@ that project and its volume; your normal instance is not touched.
   `idle_session_timeout = 15min`; the administrator is exempt. Users can change
   the timeouts for their own session, so they prevent accidents rather than
   abuse; the connection limits are enforced.
+
+The database also sets `search_path = neumatishop, pg_catalog`, so queries can
+use plain table names such as `sales_order`.
 
 A new login needs its own connection limit, for example
 `ALTER ROLE carol CONNECTION LIMIT 3;`, because limits are not inherited from

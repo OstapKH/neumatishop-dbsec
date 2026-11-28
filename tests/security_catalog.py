@@ -252,11 +252,11 @@ s.check('every login has its connection limit',
 s.check('database connection limit', rows(
     "SELECT datconnlimit FROM pg_catalog.pg_database WHERE datname = current_database()", 'datconnlimit'),
     [['50']])
-s.check('session timeouts for this database',
+s.check('session timeouts and default search_path for this database',
         rows("""SELECT array_to_string(setconfig, ';') FROM pg_catalog.pg_db_role_setting
             WHERE setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
               AND setrole = 0""", 'db settings'),
-        [['statement_timeout=30s;idle_in_transaction_session_timeout=60s;idle_session_timeout=15min']])
+        [['statement_timeout=30s;idle_in_transaction_session_timeout=60s;idle_session_timeout=15min;search_path=neumatishop, pg_catalog']])
 s.check('the administrator is exempt from the timeouts (maintenance and backups)',
         rows("""SELECT array_to_string(setconfig, ';') FROM pg_catalog.pg_db_role_setting
             WHERE setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
