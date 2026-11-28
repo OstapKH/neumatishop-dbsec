@@ -241,6 +241,36 @@ ALTER TABLE supplier_product
     ALTER COLUMN cost_price TYPE bytea USING vault.seal_cost(cost_price);
 COMMENT ON COLUMN supplier_product.cost_price IS 'AES-256 ciphertext under data key "cost" (was numeric until Section 6).';
 
+-- Inventory staff keep their INSERT and UPDATE rights on supplier_product
+-- (Section 4), so nothing in the privileges stops them from writing arbitrary
+-- bytes, or a plaintext price, into cost_price. That would skip the rules in
+-- seal_cost and leave a value that breaks every read of supplier_offer. The
+-- trigger accepts only ciphertext that decrypts under the current cost key to
+-- a valid price, which in practice means a value produced by encrypt_cost.
+CREATE FUNCTION vault.supplier_cost_check() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, vault
+AS $$
+DECLARE
+    v_cost numeric;
+BEGIN
+    BEGIN
+        v_cost := vault.open_cost(NEW.cost_price);
+    EXCEPTION WHEN OTHERS THEN
+        v_cost := NULL;
+    END;
+    IF v_cost IS NULL OR v_cost < 0 THEN
+        RAISE EXCEPTION 'cost_price must be written with neumatishop.encrypt_cost()'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION vault.supplier_cost_check() FROM PUBLIC;
+
+CREATE TRIGGER supplier_cost_ciphertext
+    BEFORE INSERT OR UPDATE OF cost_price ON supplier_product
+    FOR EACH ROW EXECUTE FUNCTION vault.supplier_cost_check();
+
 -- ---------------------------------------------------------------------------
 -- 5. Salaries: Restricted
 -- ---------------------------------------------------------------------------
