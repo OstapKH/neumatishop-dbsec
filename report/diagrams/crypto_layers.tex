@@ -1,0 +1,64 @@
+% Encryption layers and the key hierarchy: who holds which key, and where it is.
+\begin{tikzpicture}[
+ cli/.style={draw,rounded corners=2pt,fill=black!4,text width=3.4cm,align=center,
+  inner sep=4pt,font=\scriptsize},
+ box/.style={draw=UniLuBlue,line width=.9pt,rounded corners=3pt,fill=UniLuBlue!4},
+ tbl/.style={draw,rounded corners=2pt,fill=white,text width=5.0cm,align=left,
+  inner sep=5pt,font=\scriptsize},
+ keystore/.style={draw=UniLuBlue,rounded corners=2pt,fill=UniLuBlue!12,text width=4.6cm,
+  align=left,inner sep=5pt,font=\scriptsize},
+ secret/.style={draw=UniLuRed,line width=.8pt,rounded corners=2pt,fill=UniLuRed!6,
+  text width=4.6cm,align=center,inner sep=5pt,font=\scriptsize},
+ arr/.style={-{Stealth[length=2.2mm]},line width=.6pt},
+ key/.style={-{Stealth[length=2.4mm]},line width=.8pt,draw=UniLuBlue},
+ pay/.style={-{Stealth[length=2.4mm]},line width=.8pt,draw=UniLuRed,dashed},
+ lbl/.style={font=\scriptsize\sffamily,text=black!65}]
+
+% ---------- clients
+\node[cli] (c1) at (0,0) {Customer application\\\texttt{alice}, \texttt{bob}};
+\node[cli] (c2) at (4.3,0) {Shop staff\\\texttt{sales\_*}, \texttt{inventory},\\managers};
+\node[cli,draw=UniLuRed,fill=UniLuRed!6] (c3) at (8.6,0)
+ {HR payroll client \texttt{hr}\\\textbf{holds the payroll key}};
+
+% ---------- transport
+\node[draw=green!45!black,fill=green!8,rounded corners=2pt,minimum width=11.6cm,
+ minimum height=.8cm,font=\scriptsize,align=center] (tls) at (4.3,-1.45)
+ {\textbf{TLS 1.2 or 1.3} --- \texttt{hostssl} is the only TCP rule in \texttt{pg\_hba.conf};
+  the SCRAM-SHA-256 exchange,\\ the queries and the rows all travel inside the tunnel};
+\foreach \c in {c1,c2,c3} \draw[arr] (\c.south) -- ($(\c.south)+(0,-.62)$);
+
+% ---------- server
+\node[box,minimum width=12.2cm,minimum height=6.2cm] (srv) at (4.4,-5.2) {};
+\node[anchor=north west,font=\small\bfseries] at ($(srv.north west)+(.18,-.12)$)
+ {PostgreSQL 18 container};
+
+\node[tbl] (ta) at (1.6,-4.3)
+ {\textbf{Server-side key hierarchy}\\[2pt]
+  \texttt{customer.email}\\
+  \texttt{customer.email\_index} (HMAC)\\
+  \texttt{customer.phone}\\
+  \texttt{supplier\_product.cost\_price}};
+\node[tbl,draw=UniLuRed] (tb) at (1.6,-6.8)
+ {\textbf{Client-side key}\\[2pt]
+  \texttt{employee\_private.salary}};
+
+\node[keystore] (ks) at (8.0,-3.9)
+ {\textbf{Key store} --- schema \texttt{vault},\\administrator only\\[2pt]
+  \texttt{data\_key}: \texttt{contact}, \texttt{cost}, \texttt{index},\\
+  each stored \emph{wrapped} with the master key};
+\node[secret] (mk) at (8.0,-6.0)
+ {\textbf{Master key}\\\texttt{/run/secrets/master\_key}\\
+  Docker secret, mounted from outside the data volume};
+
+\draw[key] (mk.north) -- node[right=1pt,lbl,text=UniLuBlue]{unwraps} (ks.south);
+\draw[key] (ks.west) -- node[above,pos=.45,lbl,text=UniLuBlue,font=\tiny]{AES-256} (ta.east);
+\draw[pay] (c3.east) -- ++(2.1,0) |- node[pos=.26,right,lbl,text=UniLuRed,align=left]
+ {the key is sent\\with each call\\and never stored} (tb.east);
+
+% ---------- consequence
+\node[draw,dashed,rounded corners=2pt,text width=11.6cm,align=center,font=\scriptsize,
+ fill=black!3] at (4.3,-9.1)
+ {A copy of the data volume, a base backup or a \texttt{pg\_dump} holds the ciphertext and
+  neither key: the master key is mounted from outside the volume, and the payroll key
+  never reaches the server at all.};
+\end{tikzpicture}

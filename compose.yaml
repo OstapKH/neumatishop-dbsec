@@ -3,13 +3,46 @@ services:
   db:
     build:
       context: ./database
+    # Encryption in transit: TLS on, with the certificate built into the image,
+    # and the hardened pg_hba.conf that accepts only encrypted TCP connections.
+    # log_statement stays off so the payroll key, which clients send with their
+    # queries, is never written to the log.
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/postgresql/tls/server.crt
+      - -c
+      - ssl_key_file=/etc/postgresql/tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_statement=none
+      # A failing statement is logged by default (log_min_error_statement),
+      # which is why the payroll client sends the key as a bind parameter and
+      # not inside the statement text. These two make sure the parameter
+      # itself is not logged either.
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-neumatishop}
       POSTGRES_USER: ${POSTGRES_USER:-neumatishop_admin}
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
-      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --data-checksums
+    # master_key is the master key of the column-encryption hierarchy. It is
+    # mounted outside the data volume on purpose, so a stolen volume, base
+    # backup or dump contains ciphertext only. The payroll key is deliberately
+    # absent: it belongs to the HR client and never reaches the server.
     secrets:
       - db_password
+      - master_key
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
     volumes:
@@ -24,6 +57,8 @@ services:
 secrets:
   db_password:
     file: ./.secrets/db_password
+  master_key:
+    file: ./.secrets/master_key
 volumes:
   # Separate from the older Part 2 prototype's pgdata volume.
   schema_data:

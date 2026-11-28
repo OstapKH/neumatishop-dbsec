@@ -36,17 +36,22 @@ scenario('customers see only their own records', '', [
  ('alice','SELECT current_customer_id()','1'),
 ])
 scenario('customers update only their own profile', '', [
- ('alice',"WITH c AS (UPDATE customer SET phone='demo' RETURNING customer_id) SELECT string_agg(customer_id::text, ',') FROM c",'1'),
- ('alice',"WITH c AS (UPDATE customer SET phone='demo' WHERE customer_id=2 RETURNING 1) SELECT count(*) FROM c",'0'),
- ('bob',"SELECT coalesce(phone, 'unchanged') FROM customer",'unchanged'),
- ('bob',"WITH c AS (UPDATE customer SET email='bob2@example.test' RETURNING 1) SELECT count(*) FROM c",'1'),
+ ('alice',"WITH c AS (UPDATE customer SET last_name='demo' RETURNING customer_id) SELECT string_agg(customer_id::text, ',') FROM c",'1'),
+ ('alice',"WITH c AS (UPDATE customer SET last_name='demo' WHERE customer_id=2 RETURNING 1) SELECT count(*) FROM c",'0'),
+ ('bob',"SELECT last_name FROM customer",'Example'),
+ # Encrypted contact details go through the function, which derives the row
+ # from the login and encrypts the new value itself.
+ ('bob',"WITH c AS (SELECT update_my_contact('bob2@example.test','+352 9')) SELECT count(*) FROM c",'1'),
+ ('bob',"SELECT email || ',' || phone FROM customer_contact",'bob2@example.test,+352 9'),
+ ('alice',"SELECT count(*) FROM customer_contact WHERE email='bob2@example.test'",'0'),
 ])
 scenario('a customer login without a linked record sees nothing',
          'CREATE ROLE rls_unlinked LOGIN; GRANT customer_role TO rls_unlinked WITH INHERIT TRUE, SET FALSE;', [
  ('rls_unlinked','SELECT count(*) FROM customer','0'),
  ('rls_unlinked','SELECT count(*) FROM sales_order','0'),
  ('rls_unlinked','SELECT count(*) FROM order_line','0'),
- ('rls_unlinked',"WITH c AS (UPDATE customer SET phone='x' RETURNING 1) SELECT count(*) FROM c",'0'),
+ ('rls_unlinked',"WITH c AS (UPDATE customer SET last_name='x' RETURNING 1) SELECT count(*) FROM c",'0'),
+ ('rls_unlinked','SELECT count(*) FROM customer_contact','0'),
  ('rls_unlinked','SELECT current_customer_id() IS NULL','t'),
 ])
 scenario('access follows the login mapping, not the role name',

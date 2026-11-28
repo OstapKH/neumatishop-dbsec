@@ -10,5 +10,11 @@ export COMPOSE_PROJECT_NAME POSTGRES_PORT
 cleanup() { docker compose down -v --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT INT TERM
 cleanup
-docker compose up --build -d --wait --wait-timeout 120
-./tests/run_all.sh
+# The container starts detached, so a failure during initialisation would only
+# appear in its log. Print it whenever anything goes wrong: a failed init script
+# makes PostgreSQL exit, the restart policy starts it again, and the second
+# start skips initialisation and reports healthy, which otherwise looks like a
+# test failure rather than a broken instance.
+show_logs() { echo '--- container log ---'; docker compose logs db 2>&1 | tail -n 120; }
+docker compose up --build -d --wait --wait-timeout 120 || { show_logs; exit 1; }
+./tests/run_all.sh || { show_logs; exit 1; }

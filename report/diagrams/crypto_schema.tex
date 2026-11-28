@@ -1,0 +1,42 @@
+% Logical design (Part 1) against the physical columns after Section 6.
+% Only the three relations that encryption touches; everything else is unchanged.
+\begin{tikzpicture}[
+ relationbox/.style={draw,rectangle split,rectangle split parts=2,
+ rectangle split part fill={black!7,white},minimum width=4.6cm,
+ text width=4.25cm,inner sep=4.5pt,align=left,font=\small},
+ storedbox/.style={relationbox,draw=UniLuBlue,
+ rectangle split part fill={UniLuBlue!12,white}},
+ maps/.style={-{Stealth[length=2.4mm]},line width=.7pt,draw=UniLuBlue},
+ lbl/.style={font=\scriptsize\sffamily,text=UniLuBlue,fill=white,inner sep=1.5pt},
+ head/.style={font=\small\bfseries\sffamily},
+ line width=.55pt]
+\renewcommand{\arraystretch}{1}
+\newcommand{\erbox}[5]{\node[relationbox] (#1) at (#2,#3)
+ {\centering\sffamily\bfseries #4\nodepart{second}%
+ \ttfamily\fontsize{8.7}{10.5}\selectfont\begin{tabular}{@{}l@{}}#5\end{tabular}};}
+\newcommand{\stbox}[5]{\node[storedbox] (#1) at (#2,#3)
+ {\centering\sffamily\bfseries #4\nodepart{second}%
+ \ttfamily\fontsize{8.7}{10.5}\selectfont\begin{tabular}{@{}l@{}}#5\end{tabular}};}
+
+\node[head] at (0,1.9) {Logical design (Part~1, Figure~2)};
+\node[head,text=UniLuBlue] at (7.4,1.9) {As stored after Section~6};
+
+\erbox{c1}{0}{0}{Customer}{PK customer\_id\\first\_name\\last\_name\\UQ email\\phone?}
+\stbox{c2}{7.4}{0}{Customer}{PK customer\_id\\first\_name\\last\_name\\email : bytea\\UQ email\_index\\phone? : bytea}
+\draw[maps] (c1.east) -- node[lbl]{AES-256} (c2.west);
+
+\erbox{p1}{0}{-3.3}{EmployeePrivate}{PK,FK employee\_id\\salary}
+\stbox{p2}{7.4}{-3.3}{EmployeePrivate}{PK,FK employee\_id\\salary : bytea}
+\draw[maps] (p1.east) -- node[lbl]{AES-256} (p2.west);
+
+\erbox{s1}{0}{-5.6}{SupplierProduct}{PK,FK supplier\_id\\PK,FK product\_id\\cost\_price}
+\stbox{s2}{7.4}{-5.6}{SupplierProduct}{PK,FK supplier\_id\\PK,FK product\_id\\cost\_price : bytea}
+\draw[maps] (s1.east) -- node[lbl]{AES-256} (s2.west);
+
+\node[draw,dashed,rounded corners=2pt,text width=11.6cm,align=center,font=\scriptsize,
+ fill=black!3] at (3.7,-8.0)
+ {No entity, relationship, key or cardinality changes: the encrypted attributes change
+  type from \texttt{text} or \texttt{numeric} to \texttt{bytea}. The uniqueness of a
+  customer's e-mail survives on \texttt{email\_index}, a keyed hash of the address, because
+  a \texttt{UNIQUE} constraint cannot be enforced on randomised ciphertext.};
+\end{tikzpicture}

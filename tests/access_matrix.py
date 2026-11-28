@@ -75,9 +75,11 @@ for user in USERS:
         check(f'{user}: {operation} {table}', actual, expected)
 
 # UPDATE per column
+# Encrypted contact columns are not writable by anyone: customers change them
+# through neumatishop.update_my_contact, which produces the ciphertext itself.
 UPDATE_COLUMNS = {
- 'alice': {('customer', c) for c in ('first_name','last_name','email','phone')},
- 'bob': {('customer', c) for c in ('first_name','last_name','email','phone')},
+ 'alice': {('customer', c) for c in ('first_name','last_name')},
+ 'bob': {('customer', c) for c in ('first_name','last_name')},
  'inventory': {('stock','quantity')} | {('supplier',c) for c in ('supplier_id','name','email','phone')} | {('supplier_product',c) for c in ('supplier_id','product_id','cost_price')},
  'higher_manager': {('product','price')} | {('promotion',c) for c in ('promotion_id','product_id','description','starts_on','ends_on','discount_percent')},
 }
@@ -134,9 +136,9 @@ for user in USERS:
     denied(user, 'SET ROLE shop_manager', 'cannot assume group role')
 
 for user, own, other in [('alice',1,2),('bob',2,1)]:
-    update(user,'customer',"phone='test'",f'customer_id={own}',1,'update own profile')
-    update(user,'customer',"phone='test'",f'customer_id={other}',0,'cannot update another customer profile')
-    update(user,'customer',"phone='test'",'true',1,'unfiltered update reaches only own profile')
+    update(user,'customer',"last_name='test'",f'customer_id={own}',1,'update own profile')
+    update(user,'customer',"last_name='test'",f'customer_id={other}',0,'cannot update another customer profile')
+    update(user,'customer',"last_name='test'",'true',1,'unfiltered update reaches only own profile')
     query(user,f"SELECT count(*) FROM neumatishop.sales_order WHERE customer_id={other}",0,'cannot see another customer orders')
     denied(user,"UPDATE neumatishop.customer SET customer_id=DEFAULT",'cannot change identity')
     denied(user,f"UPDATE neumatishop.customer SET login_role='{user}' WHERE customer_id={other}",'cannot re-link login to another customer')

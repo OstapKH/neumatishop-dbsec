@@ -10,6 +10,7 @@ run python3 tests/access_matrix.py
 run python3 tests/security_catalog.py
 run python3 tests/schema_integrity.py
 run python3 tests/rls_scenarios.py
+run python3 tests/encryption.py
 run python3 tests/attack_surface.py
 run python3 tests/business_actions.py
 run python3 tests/cancellation.py
