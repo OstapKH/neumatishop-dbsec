@@ -4,7 +4,10 @@ Writes are rolled back.
 """
 import re
 
-from harness import GROUP_OF, USERS, Suite, as_login, in_container
+import subprocess
+import time
+
+from harness import GROUP_OF, USERS, Suite, as_admin, as_login, in_container
 
 s = Suite('attack surface')
 DENIED = re.compile(r'permission denied|must be owner|must be superuser|not permitted|'
@@ -96,18 +99,26 @@ for user in USERS:
     denied(user, 'SELECT pg_catalog.pg_reload_conf()', 'reloading configuration')
 
 # customer scope
-LEAK = ("CREATE FUNCTION pg_temp.leak(text) RETURNS boolean LANGUAGE plpgsql COST 0.0000001 AS "
-        "$f$ BEGIN RAISE NOTICE 'leak:%', $1; RETURN true; END $f$; ")
+# Logins may not create temporary objects (007_hardening.sql), so they cannot
+# plant a leaky function in pg_temp themselves. To show that row-level
+# security would still hold if one existed, the administrator provides one in
+# a throwaway schema for the duration of these checks.
+as_admin('DROP SCHEMA IF EXISTS attack_lab CASCADE; CREATE SCHEMA attack_lab; '
+         "CREATE FUNCTION attack_lab.leak(text) RETURNS boolean LANGUAGE plpgsql COST 0.0000001 AS "
+         "$f$ BEGIN RAISE NOTICE 'leak:%', $1; RETURN true; END $f$; "
+         'GRANT USAGE ON SCHEMA attack_lab TO PUBLIC; '
+         'GRANT EXECUTE ON FUNCTION attack_lab.leak(text) TO PUBLIC;')
+LEAK = ''
 ACTIVE = [str(i) for i in range(1, 26)]  # product 26 (TYRE-X024) is the inactive seed product
 for user, expected in [('alice', ACTIVE), ('bob', ACTIVE)]:
-    p = as_login(user, f'BEGIN; {LEAK} SELECT count(*) FROM neumatishop.product WHERE pg_temp.leak(product_id::text); ROLLBACK;')
+    p = as_login(user, f'BEGIN; {LEAK} SELECT count(*) FROM neumatishop.product WHERE attack_lab.leak(product_id::text); ROLLBACK;')
     leaked = sorted(re.findall(r'leak:(\S+)', p.stderr))
     s.check(f'{user}: customer sees active products', (p.returncode, leaked), (0, sorted(expected)))
 ok('alice', 'SELECT count(*) FROM neumatishop.sales_order', '2', 'customer sees only own orders')
 ok('alice', 'SELECT count(*) FROM neumatishop.order_line WHERE order_id = 3', '0', 'customer cannot see another customer lines')
 # leaky function must not see hidden rows
 for user, expected in [('alice', ['1']), ('bob', ['2'])]:
-    p = as_login(user, f'BEGIN; {LEAK} SELECT count(*) FROM neumatishop.customer WHERE pg_temp.leak(customer_id::text); ROLLBACK;')
+    p = as_login(user, f'BEGIN; {LEAK} SELECT count(*) FROM neumatishop.customer WHERE attack_lab.leak(customer_id::text); ROLLBACK;')
     s.check(f'{user}: leaky function sees only own customer row', (p.returncode, sorted(re.findall(r'leak:(\S+)', p.stderr))), (0, expected))
 fails_with('alice', "SELECT neumatishop.checkout(1, ARRAY[1]::bigint[], ARRAY[1], 'x', 'x', 'x', 'LU', 2)", 'does not exist',
            'checkout has no customer parameter to spoof')
@@ -170,5 +181,37 @@ for user in ('sales_central', 'sales_north'):
     denied(user, 'DELETE FROM neumatishop.sales_order', 'deleting orders')
     denied(user, 'SELECT * FROM neumatishop.stock', 'reading stock')
     denied(user, 'SELECT * FROM neumatishop.employee', 'reading employees')
+
+as_admin('DROP SCHEMA IF EXISTS attack_lab CASCADE;')
+
+# No temporary objects, no other databases (threat T6).
+for user in USERS + ['hr']:
+    denied(user, 'CREATE TEMP TABLE t (x int)', 'creating a temporary table')
+    denied(user, "CREATE FUNCTION pg_temp.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+           'creating a temporary function')
+    p = in_container('export PGPASSWORD="${1}123"; '
+                     'exec psql -X -w -h 127.0.0.1 -U "$1" -d postgres -Atqc "SELECT 1"', user)
+    s.check(f'{user}: cannot connect to the postgres database',
+            p.returncode != 0 and 'CONNECT privilege' in p.stderr, True)
+
+# Default timeouts reach every business session (threat T7).
+for user in USERS + ['hr']:
+    ok(user, "SELECT current_setting('statement_timeout') || ',' || "
+             "current_setting('idle_in_transaction_session_timeout') || ',' || "
+             "current_setting('idle_session_timeout')", '30s,1min,15min', 'gets the default timeouts')
+
+# The connection limit is enforced: alice may hold 3 sessions, not 4.
+holders = [subprocess.Popen(
+    ['docker', 'compose', 'exec', '-T', 'db', 'sh', '-c',
+     'export PGPASSWORD=alice123; exec psql -X -w -h 127.0.0.1 -U alice -d "$POSTGRES_DB" '
+     '-Atqc "SELECT pg_sleep(6)"'],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(3)]
+time.sleep(3)
+p = as_login('alice', 'SELECT 1')
+s.check('alice: a fourth simultaneous session is refused',
+        p.returncode != 0 and 'too many connections for role' in p.stderr, True)
+for h in holders:
+    h.wait()
+ok('alice', 'SELECT 1', '1', 'connects again once the sessions are closed')
 
 s.finish()

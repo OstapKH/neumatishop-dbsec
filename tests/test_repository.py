@@ -97,7 +97,7 @@ class ComposeHardening(unittest.TestCase):
     def test_init_scripts_stop_on_error_and_are_transactional(self):
         for path in ('database/init/001_schema.sql', 'database/init/002_seed.sql',
                      'database/init/003_roles.sql', 'database/init/004_business_actions.sql',
-                     'database/init/005_encryption.sql'):
+                     'database/init/005_encryption.sql', 'database/init/007_hardening.sql'):
             sql = read(path)
             self.assertIn('\\set ON_ERROR_STOP on', sql, path)
             self.assertIn('BEGIN;', sql, path)
@@ -107,7 +107,7 @@ class ComposeHardening(unittest.TestCase):
         names = sorted(p.name for p in (ROOT / 'database/init').iterdir())
         self.assertEqual(names, ['001_schema.sql', '002_seed.sql', '003_roles.sql',
                                  '004_business_actions.sql', '005_encryption.sql',
-                                 '006_rewrite.sh'])
+                                 '006_rewrite.sh', '007_hardening.sql'])
 
 
 class EncryptionConfiguration(unittest.TestCase):
