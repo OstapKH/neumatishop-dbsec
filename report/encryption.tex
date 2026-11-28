@@ -4,7 +4,7 @@
 \setcounter{section}{5}
 \section{Encryption}\label{sec:crypto}
 
-Access control (Section~\ref{sec:ac}) decides what a \emph{connected} user may ask for. It says nothing to somebody who never connects: an attacker who copies the data volume, walks off with a backup, reads a \field{pg_dump} from a shared folder, or listens on the network. Encryption is what protects the data in those cases, and it is also the only control that works against our own administrator, who owns every object and is exempt from row-level security.
+Access control (\secref{sec:ac}) decides what a \emph{connected} user may ask for. It says nothing to somebody who never connects: an attacker who copies the data volume, walks off with a backup, reads a \field{pg_dump} from a shared folder, or listens on the network. Encryption is what protects the data in those cases, and it is also the only control that works against our own administrator, who owns every object and is exempt from row-level security.
 
 We use three mechanisms, shown together in Figure~\ref{fig:crypto}: TLS for everything on the wire, column encryption with a key hierarchy kept on the server for data that staff must read every day, and column encryption with a key that only the HR client holds for the one field nobody in the database may read.
 
@@ -35,7 +35,7 @@ Login passwords & Restricted & SCRAM-SHA-256 verifier (one-way) & Nothing ever n
 Everything, on the network & --- & TLS 1.2 or 1.3 & Passwords, queries and result rows crossed the network in clear in the baseline installation.\\
 \field{customer.first_name}, \field{last_name} & Confidential (personal) & \textbf{Not} column-encrypted & Staff search and sort customers by name, which a randomised ciphertext cannot do. A name on its own neither contacts nor impersonates anybody; row-level security already limits who sees which names, and volume encryption covers the stolen-disk case.\\
 \field{sales_order.ship_*} & Confidential (personal) & \textbf{Not} column-encrypted & Every order query and \field{checkout} would need the key, so every sales session would hold it: a compromised sales login would still read the addresses. The only gain would be against a stolen volume, which volume encryption already covers, and the cost would be an encrypted column in the busiest table of the schema.\\
-Supplier contacts, staff directory, stock, promotions & Internal & \textbf{Not} column-encrypted & Already limited to one role by Section~\ref{sec:ac}, and not usable on their own against a person or against the company.\\
+Supplier contacts, staff directory, stock, promotions & Internal & \textbf{Not} column-encrypted & Already limited to one role by \secref{sec:ac}, and not usable on their own against a person or against the company.\\
 Catalogue, prices, shops & Public & No & Shown to every customer anyway.\\
 \bottomrule
 \end{longtable}
@@ -71,14 +71,14 @@ The relational model of Part~1 (Figure~2) still describes this database exactly,
 \end{longtable}
 }
 
-Keeping the names has one consequence that had to be handled. A statement written for the old schema stays syntactically valid: PostgreSQL accepts \field{UPDATE customer SET email = 'a@example.test'} against a \field{bytea} column and stores the address as raw bytes, so the column would look encrypted while quietly filling with plaintext. The remedy is to remove every write path that could do it. The column grants of Section~\ref{sec:ac} are withdrawn in the same migration,
+Keeping the names has one consequence that had to be handled. A statement written for the old schema stays syntactically valid: PostgreSQL accepts \field{UPDATE customer SET email = 'a@example.test'} against a \field{bytea} column and stores the address as raw bytes, so the column would look encrypted while quietly filling with plaintext. The remedy is to remove every write path that could do it. The column grants of \secref{sec:ac} are withdrawn in the same migration,
 \begin{lstlisting}
 REVOKE UPDATE (email, phone) ON customer FROM customer_role;
 \end{lstlisting}
 so the only way to change contact details is \field{update_my_contact}, which produces the ciphertext itself, and the only way to write a cost price is \field{encrypt_cost}. No business role holds \field{INSERT} or \field{UPDATE} on any encrypted column, and \field{tests/encryption.py} asserts exactly that for every role. The administrator could still write plaintext into those columns by hand, as they could drop the table; that is not a boundary encryption can defend.
 
 \subsection{What each layer actually defends against}
-It is easy to claim too much for encryption. Table~\ref{tab:cryptothreat} states, for the threats of Section~\ref{sec:threats}, which layer helps and which does not.
+It is easy to claim too much for encryption. Table~\ref{tab:cryptothreat} states, for the threats of \secref{sec:threats}, which layer helps and which does not.
 
 {\small
 \begin{longtable}{@{}L{0.3\textwidth}L{0.28\textwidth}L{0.34\textwidth}@{}}
@@ -97,7 +97,7 @@ A stolen laptop or disk with the whole cluster on it & Volume encryption (outsid
 A curious or compromised administrator & Client-held payroll key & Salaries stay unreadable. Everything else is readable to them: a superuser who owns the objects can always reach the server-side keys.\\
 A compromised business login (\field{alice}, \field{sales_north}, \dots) & Access control, \emph{not} encryption & They read exactly what their role and the policies allow, decrypted. Encryption only ensures they cannot decrypt another class of data: inventory staff cannot decrypt contacts, customers cannot decrypt cost prices.\\
 Tampering with the stored bytes & OpenPGP integrity check, data checksums & A modified ciphertext is refused, not decrypted into a different value.\\
-A backup archive that also contains the keys & Nothing & This is the mistake that makes all of the above worthless; see Section~\ref{sec:keys}.\\
+A backup archive that also contains the keys & Nothing & This is the mistake that makes all of the above worthless; see \secref{sec:keys}.\\
 \bottomrule
 \end{longtable}
 }
@@ -128,7 +128,7 @@ SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
 --  t | TLSv1.3 | TLS_AES_256_GCM_SHA384
 \end{lstlisting}
 
-The Unix socket inside the container keeps \field{trust}, as in Section~\ref{sec:ac}: it is not reachable from the network, and container access is already equivalent to administrative access.
+The Unix socket inside the container keeps \field{trust}, as in \secref{sec:ac}: it is not reachable from the network, and container access is already equivalent to administrative access.
 
 \textbf{Limitation.} Our certificate is self-signed, so a client using \field{sslmode=require} encrypts the channel but does not check \emph{whom} it is talking to: an attacker who can redirect the connection could still present their own certificate. A deployment outside coursework mounts a certificate signed by a CA the clients already trust and connects with \field{sslmode=verify-full}, which is a configuration change and not a change to the database.
 
@@ -156,13 +156,13 @@ SELECT vault.seal_contact('same@example.test')
 \textbf{Envelope encryption.} Keys are organised in two levels, which is what makes rotation practical:
 
 \begin{itemize}
-\item The \textbf{master key} is a 256-bit random value in a file that Docker mounts at \field{/run/secrets/master_key}. It is deliberately \emph{not} in the data volume, so a copy of the volume, a base backup or a dump does not contain it. Its path is fixed inside the reading function rather than taken from a session setting, for the same reason the identity functions of Section~\ref{sec:ac} use \field{session_user}: a session setting is chosen by the client.
+\item The \textbf{master key} is a 256-bit random value in a file that Docker mounts at \field{/run/secrets/master_key}. It is deliberately \emph{not} in the data volume, so a copy of the volume, a base backup or a dump does not contain it. Its path is fixed inside the reading function rather than taken from a session setting, for the same reason the identity functions of \secref{sec:ac} use \field{session_user}: a session setting is chosen by the client.
 \item Three \textbf{data keys} --- \field{contact}, \field{cost} and \field{index} --- are generated at initialisation and stored in \field{vault.data_key}, each wrapped with the master key. One key per purpose means a role that may decrypt cost prices cannot decrypt customer contacts with the same wrapper.
 \end{itemize}
 
 Business roles never see any of this. They call \field{SECURITY DEFINER} wrappers in the \field{neumatishop} schema, granted exactly to the roles that may already read the plaintext, and read two views.
 
-A wrapper that simply took a \field{bytea} and returned its plaintext would be a decryption oracle: a caller who obtained ciphertext from somewhere else --- a stolen dump is exactly the case the column encryption exists for --- could feed it back and have the server decrypt it under a legitimate login. Each wrapper therefore identifies the row it is being asked about, and decrypts only a value that this row actually holds, for a caller entitled to that row under the rules of Section~\ref{sec:ac}:
+A wrapper that simply took a \field{bytea} and returned its plaintext would be a decryption oracle: a caller who obtained ciphertext from somewhere else --- a stolen dump is exactly the case the column encryption exists for --- could feed it back and have the server decrypt it under a legitimate login. Each wrapper therefore identifies the row it is being asked about, and decrypts only a value that this row actually holds, for a caller entitled to that row under the rules of \secref{sec:ac}:
 
 \begin{lstlisting}
 -- Bob's ciphertext, handed to the function by Alice
@@ -227,7 +227,7 @@ SELECT employee_id, left(encode(salary, 'hex'), 24) FROM employee_private;
 --  1 | c30d0409030ac9942777f171
 \end{lstlisting}
 
-This adds one row to the access matrix of Section~\ref{sec:ac}: \field{payroll_role} (demo login \field{hr}) holds \field{SELECT} and \field{UPDATE (salary)} on \field{employee_private} --- that is, access to the ciphertext --- plus \field{EXECUTE} on the three payroll functions. It holds nothing on customers, orders or stock, and no other role gained anything.
+This adds one row to the access matrix of \secref{sec:ac}: \field{payroll_role} (demo login \field{hr}) holds \field{SELECT} and \field{UPDATE (salary)} on \field{employee_private} --- that is, access to the ciphertext --- plus \field{EXECUTE} on the three payroll functions. It holds nothing on customers, orders or stock, and no other role gained anything.
 
 \textbf{Getting the key there safely.} A key the client sends with every call has three ways of escaping before it is ever used, and \field{log_statement = none} answers none of them. PostgreSQL logs any statement that \emph{fails}, through \field{log_min_error_statement}, which defaults to \field{error}; a mistyped salary was therefore enough to write the key into the server log:
 
@@ -263,7 +263,7 @@ Admin password, demo logins & Connections & Docker secret; SCRAM verifiers in \f
 \end{longtable}
 }
 
-Two rules follow from the table and matter more than the mechanism. First, the master key must be backed up --- separately from the data, because a backup archive that contains both is exactly as safe as no encryption at all --- and losing it loses the encrypted columns for good. Second, the demo values in this repository (\field{payroll-demo-key-2026} and the generated local files) are demonstration material in the same sense as the \field{alice123} passwords of Section~\ref{sec:ac}: a real deployment generates them in a key-management service and never writes them next to the code. These are the two points where our design hands over to the backup strategy of Section~7.
+Two rules follow from the table and matter more than the mechanism. First, the master key must be backed up --- separately from the data, because a backup archive that contains both is exactly as safe as no encryption at all --- and losing it loses the encrypted columns for good. Second, the demo values in this repository (\field{payroll-demo-key-2026} and the generated local files) are demonstration material in the same sense as the \field{alice123} passwords of \secref{sec:ac}: a real deployment generates them in a key-management service and never writes them next to the code. These are the two points where our design hands over to the backup strategy of Section~7.
 
 \subsection{What it costs}
 Measured on the sample instance (62 customers, 71 supplier offers, 17 salaries):
@@ -277,7 +277,7 @@ Measured on the sample instance (62 customers, 71 supplier offers, 17 salaries):
 \subsection{Residual risks}
 \begin{itemize}
 \item The certificate is self-signed, so TLS protects against listening but not against a well-placed impostor until a CA-signed certificate is mounted.
-\item A compromised business login still reads, decrypted, whatever its role and the policies allow. Encryption narrows what each role can decrypt; it does not replace Section~\ref{sec:ac}.
+\item A compromised business login still reads, decrypted, whatever its role and the policies allow. Encryption narrows what each role can decrypt; it does not replace \secref{sec:ac}.
 \item The administrator can read everything except salaries, and can read those too if they attack while HR is working.
 \item The blind index leaks equality of addresses, by construction, and a role that may compute one can test a guessed address against the rows it is allowed to see.
 \item A refused address change still tells the caller that the address is unavailable, even though it no longer says why. Removing that signal entirely would mean accepting the change and reporting success, which would be a lie to the customer.

@@ -16,6 +16,8 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcommand{\field}[1]{\texttt{\detokenize{#1}}}
+% "Section N" as one link (the whole phrase is clickable, not only the number).
+\newcommand{\secref}[1]{\hyperref[#1]{Section~\ref*{#1}}}
 \setlist{nosep,leftmargin=1.4em}
 \usepackage{listings,colortbl}
 \lstset{language=SQL,basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,
@@ -51,7 +53,7 @@ We installed PostgreSQL~18.7 locally with the official Docker image \field{postg
 \field{docker run -e POSTGRES_PASSWORD=... postgres:18-alpine}
 \end{center}
 
-We kept the default settings of the image. The only changes are the ones needed so that different people can use the database with their own accounts: logins over TCP require a password (\texttt{-{}-auth-host=scram-sha-256}), the administrator is named \field{neumatishop_admin} with a random password passed as a Docker secret, and each person in the shop gets a separate login role (Section~\ref{sec:ac}).
+We kept the defaults of the image and changed only what several people need to use the database with their own accounts: password logins over TCP (\texttt{-{}-auth-host=scram-sha-256}), a named administrator \field{neumatishop_admin} with a random password passed as a Docker secret, and one login role per person (\secref{sec:ac}). \secref{sec:crypto} later turns on TLS, replaces \field{pg_hba.conf} with one that accepts only encrypted connections, and keeps query parameters out of the server log.
 
 \input{sections/installation-review.tex}
 
@@ -59,12 +61,12 @@ We kept the default settings of the image. The only changes are the ones needed 
 \section{Design and threats}\label{sec:threats}
 
 \subsection{Design changes since Part 1}
-The data model of Part~1 is unchanged except for two identity columns: \field{customer.login_role} and \field{employee.login_role}. Each links one PostgreSQL login to one customer or one employee. The employee record also gives the login its shop. These links are what allow per-customer and per-shop rules (Section~\ref{sec:ac}).
+The tables and relationships of Part~1 are unchanged. Access control adds two identity columns, \field{customer.login_role} and \field{employee.login_role}. Each links one PostgreSQL login to one customer or one employee, and the employee record also gives the login its shop. Row-level security uses these links to limit each login to its own customer or shop (\secref{sec:ac}). Encryption later stores \field{email}, \field{phone}, \field{cost_price} and \field{salary} as encrypted \field{bytea} and adds \field{customer.email_index} for look-ups by e-mail (\secref{sec:crypto}).
 
-The Part~1 \emph{shop manager} is split in two roles. A shop manager sees their own shop. A \emph{higher manager} additionally changes prices and promotions and sees all shops. We made this change because a price applies to every shop; giving that power to every shop manager would let one shop change the prices of all others.
+The Part~1 \emph{shop manager} is split into two roles. A shop manager sees their own shop. A \emph{higher manager} can also change prices and promotions, and sees every shop. We made this change because a price applies to every shop: if every shop manager could change it, one shop could change the prices of all the others.
 
 \subsection{Sensitivity of the stored data}
-We use four levels: \textbf{Public} (may be shown to anyone), \textbf{Internal} (staff only), \textbf{Confidential} (business secret or personal data; only the people who need it) and \textbf{Restricted} (serious harm if disclosed; no business role).
+We use four levels: \textbf{Public} (may be shown to anyone), \textbf{Internal} (staff only), \textbf{Confidential} (business secret or personal data; only the people who need it) and \textbf{Restricted} (serious harm if disclosed; no business role may read it).
 
 {\small
 \begin{longtable}{@{}L{0.33\textwidth}L{0.15\textwidth}L{0.44\textwidth}@{}}
@@ -77,7 +79,7 @@ We use four levels: \textbf{Public} (may be shown to anyone), \textbf{Internal} 
 \textbf{Data} & \textbf{Level} & \textbf{Reason}\\
 \midrule
 \endhead
-\field{employee_private.salary} & Restricted & Payroll data; disclosure harms employees and labour relations.\\
+\field{employee_private.salary} & Restricted & Payroll data; disclosure harms employees and labour relations. No business role reads it; only the payroll login can, with its own key (\secref{sec:crypto}).\\
 Credentials (password verifiers, admin secret) & Restricted & Allow anyone to act as the account holder.\\
 \field{customer}: name, e-mail, phone & Confidential (personal) & Personal data under the GDPR; also usable for phishing.\\
 \field{sales_order}: delivery address, order history, payment status & Confidential (personal) & Reveals where customers live and what they buy.\\
@@ -85,7 +87,7 @@ Credentials (password verifiers, admin secret) & Restricted & Allow anyone to ac
 \field{supplier} contacts & Internal & Business contacts; changing them enables payment fraud.\\
 \field{employee}: name, shop, work e-mail & Internal & Staff directory; not for customers.\\
 \field{stock} quantities & Internal & Operational data; wrong values cause overselling.\\
-Future \field{promotion} rows & Internal & Planned discounts are confidential until they start.\\
+Future \field{promotion} rows & Internal & Planned discounts; if they leak early, competitors can react before they start. Only the higher manager reads them.\\
 \field{product} catalogue and prices, \field{shop} addresses & Public & Shown to every customer.\\
 \bottomrule
 \end{longtable}
@@ -133,7 +135,7 @@ We considered the other models from the lecture:
 \item \textbf{Plain RBAC} matches job functions but cannot express ``only my orders'' or ``only my shop''. Every member of a role would see the same rows.
 \item \textbf{Full attribute-based control (ABAC)} could express everything but is harder to read and test. We use attributes only where RBAC is not enough: the customer and shop of the login.
 \end{itemize}
-RBAC with row constraints fits because the scenario has clear job functions and two natural ownership attributes. Both are built into PostgreSQL~\cite{roles,rls}.
+RBAC with row constraints fits because the scenario has clear job functions, and each row belongs to a customer or a shop. PostgreSQL supports roles and row-level security natively~\cite{roles,rls}.
 
 \subsection{Roles}
 There are two kinds of role. A \emph{login role} is one person; it can connect but holds no privileges. A \emph{group role} (\field{NOLOGIN}) is one job function; it holds the privileges but cannot connect. Each login is a member of exactly one group. Table~\ref{tab:roles} lists them with the demo logins; Figure~\ref{fig:roles} shows how they are connected.
@@ -154,6 +156,7 @@ There are two kinds of role. A \emph{login role} is one person; it can connect b
 \field{inventory_role} & Stock levels, suppliers, supplier offers. & \field{inventory} (shop~1) & Stock of own shop; all suppliers.\\
 \field{shop_manager} & Supervise one shop: staff, orders, sales summary. & \field{manager} (shop~1) & Own shop.\\
 \field{higher_manager_role} & Company level: prices, promotions, all shops. Inherits \field{shop_manager}. & \field{higher_manager} & All shops.\\
+\field{payroll_role} & Read and change salaries with the payroll key (\secref{sec:crypto}). & \field{hr} & All salaries, only with the key.\\
 \field{neumatishop_admin} & Installs schema, roles and policies. Not a business role. & --- & Everything; not subject to RLS.\\
 \bottomrule
 \end{longtable}
@@ -174,7 +177,7 @@ Figure~\ref{fig:acflow} shows the checks PostgreSQL runs on every statement. A s
 \caption{Access decision for one statement. Steps 1--3 reject with an error; step 4 filters rows silently.}\label{fig:acflow}
 \end{figure}
 
-\textbf{1. Authentication.} Every person has an individual login with a SCRAM-SHA-256 password; TCP connections without a valid password are rejected by \field{pg_hba.conf}. The authenticated name is \field{session_user} and cannot change during the session.
+\textbf{1. Authentication.} Every person has an individual login with a SCRAM-SHA-256 password. A TCP connection needs both TLS and a valid password; anything else matches no line in \field{pg_hba.conf} and is rejected (\secref{sec:crypto}). The authenticated name is \field{session_user} and cannot change during the session.
 
 \textbf{2. Role membership.} Privileges are granted only to group roles. Logins are added with:
 \begin{lstlisting}
@@ -183,17 +186,17 @@ CREATE ROLE sales_central LOGIN PASSWORD '...';
 GRANT sales_role TO sales_central WITH INHERIT TRUE, SET FALSE;
 GRANT shop_manager TO higher_manager_role WITH INHERIT TRUE, SET FALSE;
 \end{lstlisting}
-\field{INHERIT TRUE} lets the login use the group's rights. \field{SET FALSE} forbids \field{SET ROLE sales_role}, so a user cannot act under a group name and hide their identity from the policies.
+\field{INHERIT TRUE} lets the login use the group's rights. \field{SET FALSE} forbids \field{SET ROLE sales_role}, so everything a user does is done as their own login, never under the shared group name.
 
 \textbf{3. Object and column privileges.} Grants follow least privilege. \field{UPDATE} is granted on single columns where possible, and nobody has \field{DELETE} or \field{TRUNCATE}:
 \begin{lstlisting}
-GRANT UPDATE (first_name, last_name, email, phone) ON customer TO customer_role;
+GRANT UPDATE (first_name, last_name) ON customer TO customer_role;
 GRANT UPDATE (quantity) ON stock TO inventory_role;
 GRANT UPDATE (price) ON product TO higher_manager_role;
 \end{lstlisting}
-The identity columns \field{customer.login_role} and \field{employee.login_role} are not in any grant, so nobody but the administrator can change who they are. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role.
+Customers change their e-mail and phone through \field{update_my_contact()}, which encrypts the new values (\secref{sec:crypto}). No role can write the identity columns \field{customer.login_role} and \field{employee.login_role}, so nobody but the administrator can change which record a login belongs to. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role.
 
-\textbf{4. Identity mapping.} Two helper functions turn the login into the attribute RLS needs:
+\textbf{4. Row-level security.} The policies need the customer or the shop of the login. Two helper functions look it up:
 \begin{lstlisting}
 CREATE FUNCTION current_shop_id() RETURNS bigint
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -201,9 +204,9 @@ SET search_path = pg_catalog, neumatishop
 AS $$ SELECT shop_id FROM neumatishop.employee
       WHERE login_role = session_user $$;
 \end{lstlisting}
-\field{current_customer_id()} does the same on \field{customer}. They use \field{session_user} because \field{current_user} becomes the owner inside a \field{SECURITY DEFINER} function. A login without a mapping gets \field{NULL} and therefore sees no rows.
+\field{current_customer_id()} does the same on \field{customer}. They use \field{session_user} because \field{current_user} becomes the owner inside a \field{SECURITY DEFINER} function. A login without a mapping gets \field{NULL}: it sees no customer, order, stock or staff rows, only the public catalogue and the list of shops.
 
-\textbf{5. Row-level security.} RLS is enabled on six tables. Policies are per role; when a role has several, a row is visible if any of them allows it.
+RLS is enabled on six tables. Policies are per role; when a role has several, a row is visible if any of them allows it.
 
 {\small
 \begin{longtable}{@{}L{0.29\textwidth}L{0.13\textwidth}L{0.2\textwidth}L{0.3\textwidth}@{}}
@@ -233,7 +236,7 @@ AS $$ SELECT shop_id FROM neumatishop.employee
 \end{longtable}
 }
 
-\textbf{6. Controlled operations.} Writes that touch several tables are not granted directly. They run in \field{SECURITY DEFINER} functions: \field{checkout} (customer), \field{advance_order}, \field{set_tracking_number}, \field{cancel_order} (sales) and \field{shop_sales_summary} (managers). Such a function runs as the owner and bypasses RLS, so it repeats the rule itself:
+\textbf{5. Controlled operations.} Writes that touch several tables are not granted directly. They run in \field{SECURITY DEFINER} functions: \field{checkout} (customer), \field{advance_order}, \field{set_tracking_number}, \field{cancel_order} (sales) and \field{shop_sales_summary} (managers). Such a function runs as the owner and bypasses RLS, so it repeats the rule itself:
 \begin{lstlisting}
 SELECT status INTO v_old FROM neumatishop.sales_order
 WHERE order_id = p_order AND shop_id = v_shop   -- v_shop = current_shop_id()
@@ -242,7 +245,14 @@ IF NOT FOUND THEN RAISE EXCEPTION 'Order not found'; END IF;
 \end{lstlisting}
 An order of another shop gives the same message as a missing one, so the function does not reveal that it exists. \field{checkout} never takes a customer ID or a price from the caller: the customer comes from the login and the price from \field{product}. Each function has a fixed \field{search_path}~\cite{secdef}.
 
-\textbf{7. Separation of duties.} No role can both sell and change prices; sales staff cannot change payment status; inventory staff cannot see orders or customers; managers read but do not process orders; nobody in the business can read salaries.
+\textbf{6. Separation of duties.}
+\begin{itemize}
+\item No role can both sell and change prices.
+\item Sales staff cannot change the payment status.
+\item Inventory staff cannot see orders or customers.
+\item Managers read orders but do not process them.
+\item No business role can read salaries; only the payroll login can (\secref{sec:crypto}).
+\end{itemize}
 
 \subsection{Managing access}
 Only the administrator can create roles, change memberships or edit the identity columns; no business role has \field{CREATEROLE} or a grant option. The normal operations are:
@@ -251,12 +261,12 @@ Only the administrator can create roles, change memberships or edit the identity
 \item \textbf{New customer:} create a login, grant \field{customer_role}, set \field{customer.login_role}.
 \item \textbf{Change of shop:} update \field{employee.shop_id}. No grant changes; the policies follow the record.
 \item \textbf{Promotion to higher manager:} revoke \field{shop_manager}, grant \field{higher_manager_role}.
-\item \textbf{Leaver:} \field{ALTER ROLE ... NOLOGIN} at once, then revoke the membership and clear \field{login_role}. Even if the login still existed, an unmapped login sees no rows.
+\item \textbf{Leaver:} \field{ALTER ROLE ... NOLOGIN} at once, then revoke the membership and clear \field{login_role}. Even if the login still existed, an unmapped login sees no customer, order, stock or staff rows.
 \end{itemize}
-Because privileges sit on the five group roles, a change of a job function is one \field{GRANT} or \field{REVOKE} on the group, not one per person.
+Because privileges sit on the six group roles, a change of a job function is one \field{GRANT} or \field{REVOKE} on the group, not one per person.
 
 \subsection{Access matrix}
-Table~\ref{tab:accessmatrix} is the complete implemented matrix. Letters give the privilege, the small text below gives the rows in scope. Empty cells mean no privilege: the statement fails with \emph{permission denied}. The same matrix is encoded in \field{tests/access_matrix.py} and checked against the live database.
+Table~\ref{tab:accessmatrix} is the implemented matrix for the business tables and functions of this section. \secref{sec:crypto} adds the views \field{customer_contact} and \field{supplier_offer}, \field{update_my_contact()}, and the encryption and payroll functions. Letters give the privilege, the small text below gives the rows in scope. Empty cells mean no privilege: the statement fails with \emph{permission denied}. The same matrix is encoded in \field{tests/access_matrix.py} and checked against the live database.
 
 \begin{table}[htbp]
 \centering
@@ -290,7 +300,7 @@ Table~\ref{tab:accessmatrix} is the complete implemented matrix. Letters give th
 
 \vspace{0.4em}
 \begin{minipage}{\textwidth}\scriptsize
-\textsuperscript{1}\,Only \field{first_name}, \field{last_name}, \field{email}, \field{phone}.\quad
+\textsuperscript{1}\,Only \field{first_name}, \field{last_name}; e-mail and phone through \field{update_my_contact()}.\quad
 \textsuperscript{2}\,Only \field{price}.\quad
 \textsuperscript{3}\,Only \field{quantity}.\quad
 \textsuperscript{4}\,Changed indirectly by \field{checkout} and \field{cancel_order}, never directly.\\
@@ -299,14 +309,14 @@ No role has \field{DELETE} or \field{TRUNCATE}. The administrator owns all objec
 \end{table}
 
 \subsection{How access is checked}
-Access is checked at two levels: by PostgreSQL on every statement, and by our tests that prove the matrix above is what the database actually enforces.
+Access is checked at two levels: by PostgreSQL on every statement, and by our tests, which check that the database enforces exactly the matrix above.
 
-\textbf{At run time.} PostgreSQL applies Figure~\ref{fig:acflow}: privileges first, then policies, then the checks inside functions. Out-of-scope reads return no rows and out-of-scope updates change zero rows, so a user cannot even tell whether another customer's data exists. A short session as two customers shows the effect:
+\textbf{At run time.} PostgreSQL applies Figure~\ref{fig:acflow}: privileges first, then policies, then the checks inside functions. Out-of-scope reads return no rows and out-of-scope updates change zero rows, so a user can neither see nor change another customer's data. A short session as two customers shows the effect:
 \begin{lstlisting}
 -- connected as alice                -- connected as bob
 SELECT order_id FROM sales_order;    SELECT order_id FROM sales_order;
 --  1, 2                             --  3
-UPDATE customer SET phone = 'x'
+UPDATE customer SET first_name = 'x'
  WHERE customer_id = 2;   -- UPDATE 0 (Bob's row is invisible)
 SELECT * FROM employee_private;
 -- ERROR: permission denied for table employee_private
@@ -324,11 +334,13 @@ SELECT * FROM employee_private;
 \toprule
 \textbf{Suite} & \textbf{Checks} & \textbf{What it shows}\\
 \midrule
-\field{access.sh} & 13 & Quick demo checks per role (also used in the video).\\
-\field{access_matrix.py} & 854 & Every role against every table, operation and column; visible rows per login; other logins' passwords rejected.\\
-\field{rls_scenarios.py} & 51 & Customer and shop isolation; unlinked and re-linked logins.\\
+\field{access.sh} & 13 & Quick demo checks per role.\\
+\field{access_matrix.py} & 861 & Every role against every table, operation and column; visible rows per login; other logins' passwords rejected.\\
+\field{rls_scenarios.py} & 54 & Customer and shop isolation; unlinked and re-linked logins.\\
 \field{attack_surface.py} & 310 & Escalation attempts, leaky functions, server file access, wrong passwords.\\
-\field{security_catalog.py} & 172 & Role attributes, exact policy set, function settings, \field{PUBLIC} rights.\\
+\field{security_catalog.py} & 202 & Role attributes, exact policy set, function settings, \field{PUBLIC} rights.\\
+\field{schema_integrity.py} & 66 & Constraints and seed data: keys, uniqueness and value rules.\\
+\field{encryption.py} & 192 & TLS, what is stored, who may decrypt, integrity, key rotation (\secref{sec:crypto}).\\
 \field{business_actions.py} & 43 & Business functions enforce customer and shop rules.\\
 \field{cancellation.py} & 29 & Cancellation limits, including another shop's order.\\
 \field{concurrency.py} & 175 & Locks and isolation levels under concurrent sessions.\\
@@ -343,7 +355,7 @@ The administrator can also inspect the configuration directly: \texttt{\textback
 \addcontentsline{toc}{section}{References}
 \begin{thebibliography}{99}
 \raggedright
-\bibitem{brief} University of Luxembourg. \emph{Database Security Project}, 2026. Supplied project brief, Part~2 sections 2--4.
+\bibitem{brief} University of Luxembourg. \emph{Database Security Project}, 2026. Supplied project brief, Part~2 sections 2--6.
 \bibitem{image} Docker Official Images. \emph{postgres}. \url{https://hub.docker.com/_/postgres}
 \bibitem{hba} PostgreSQL Global Development Group. \emph{The pg\_hba.conf File}. \url{https://www.postgresql.org/docs/current/auth-pg-hba-conf.html}
 \bibitem{roles} PostgreSQL Global Development Group. \emph{Database Roles}. \url{https://www.postgresql.org/docs/current/user-manag.html}

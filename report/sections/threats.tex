@@ -1,10 +1,10 @@
 % Section 3.4: threats (input from part2.tex). IDs match diagrams/risk_map.tex.
 \subsection{Threats}\label{sec:threat-list}
-We identified 17 threats: T1--T7 come from the default configuration reviewed in Section~\ref{sec:defaults}, T8--T17 from the design. Table~\ref{tab:threats} groups them with STRIDE (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege)~\cite{stride}, rates each before any control, and states what handles it. Figure~\ref{fig:riskmap} shows which data each threat reaches.
+We identified 17 threats: T1--T7 come from the default configuration reviewed in \secref{sec:defaults}, T8--T17 from the design. Table~\ref{tab:threats} groups them with STRIDE (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege)~\cite{stride}, rates each before any control, and states what handles it. Figure~\ref{fig:riskmap} shows which data each threat reaches.
 
 Likelihood (L) is Low when an attack needs access to the host, Medium when it needs a valid login or one mistake, and High when ordinary privileges or repository access suffice. Impact (I) is High when Restricted or Confidential data is exposed, money is lost or the instance is compromised.
 
-The two threats rated High on both scales, T8 and T9, are already mitigated by access control (Section~\ref{sec:ac}), which also mitigates T10 and T13 and partly covers four more. Three are planned in the encryption and backup parts, T15 is accepted, and five remain open: T1, T5, T7, T14 and T16. These open threats are the remaining risks we report in the presentation.
+The two threats rated High on both scales, T8 and T9, are already mitigated by access control (\secref{sec:ac}), which also mitigates T10 and T13 and partly covers four more. Three are planned in the encryption and backup parts, T15 is accepted, and five remain open: T1, T5, T7, T14 and T16. These open threats are the remaining risks we report in the presentation.
 
 {\small
 \begin{longtable}{@{}L{0.05\textwidth}L{0.37\textwidth}L{0.1\textwidth}L{0.025\textwidth}L{0.025\textwidth}L{0.3\textwidth}@{}}
@@ -23,7 +23,7 @@ T2 & \field{neumatishop_admin} owns every table and every \field{SECURITY DEFINE
 T3 & \field{ssl = off}: queries and results, including personal data, cross the network in clear. & I, T & L & H & \textbf{Planned.} Encryption part: TLS with \field{hostssl} lines only.\\
 T4 & The data volume and every dump hold salaries, customer contacts and cost prices in clear. & I & L & H & \textbf{Planned.} Encryption part: encrypted columns; backup part: protected backups.\\
 T5 & Nothing is logged and no change history is kept: a price, stock or supplier change cannot be attributed. & R & H & M & \textbf{Open.} \field{log_connections}, \field{log_statement = 'mod'}, audit triggers.\\
-T6 & \field{PUBLIC} keeps \field{CONNECT} and \field{TEMPORARY} on the database: every login can connect and create temporary objects. & E & M & L & \textbf{Partly.} \field{EXECUTE} revoked (Section~\ref{sec:ac}); \field{REVOKE CONNECT, TEMPORARY} still to do.\\
+T6 & \field{PUBLIC} keeps \field{CONNECT} and \field{TEMPORARY} on the database: every login can connect and create temporary objects. & E & M & L & \textbf{Partly.} \field{EXECUTE} revoked (\secref{sec:ac}); \field{REVOKE CONNECT, TEMPORARY} still to do.\\
 T7 & No statement timeout and 100 shared connections: one login can block the shops with long queries or idle sessions. & D & M & M & \textbf{Open.} Per-role \field{CONNECTION LIMIT} and \field{statement_timeout}.\\
 \midrule
 \multicolumn{6}{@{}l}{\textit{From the design}}\\
