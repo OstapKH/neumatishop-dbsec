@@ -40,7 +40,9 @@
 \draw[mem,dotted] (gp.east) -- node[lbl,above]{needs} (mp.west);
 % Admin
 \node[draw=UniLuRed,line width=.8pt,rounded corners=2pt,fill=UniLuRed!6,align=center,font=\scriptsize,text width=3.6cm]
- (adm) at (10.6,-2.45) {\texttt{neumatishop\_admin}\\owner of all objects, setup only,\\not subject to RLS};
+ (adm) at (10.6,-2.45) {\texttt{neumatishop\_admin}\\superuser, setup only,\\not subject to RLS};
+\node[draw=UniLuBlue,line width=.8pt,rounded corners=2pt,fill=UniLuBlue!4,align=center,font=\scriptsize,text width=3.6cm]
+ (own) at (10.6,-6.35) {\texttt{neumatishop\_owner}\\owns all objects; no login,\\no superuser rights};
 % Legend
 \draw[mem] (-.9,-9.0) -- ++(.8,0) node[right,lbl]{member: \texttt{INHERIT TRUE, SET FALSE}};
 \draw[mem,dashed] (5.3,-9.0) -- ++(.8,0) node[right,lbl]{RLS uses this mapping};

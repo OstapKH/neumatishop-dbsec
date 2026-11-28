@@ -53,7 +53,7 @@ We installed PostgreSQL~18.7 locally with the official Docker image \field{postg
 \field{docker run -e POSTGRES_PASSWORD=... postgres:18-alpine}
 \end{center}
 
-We kept the defaults of the image and changed only what several people need to use the database with their own accounts: password logins over TCP (\texttt{-{}-auth-host=scram-sha-256}), a named administrator \field{neumatishop_admin} with a random password passed as a Docker secret, and one login role per person (\secref{sec:ac}). \secref{sec:crypto} later turns on TLS, replaces \field{pg_hba.conf} with one that accepts only encrypted connections, and keeps query parameters out of the server log.
+We kept the defaults of the image and changed only what several people need to use the database with their own accounts: password logins over TCP (\texttt{-{}-auth-host=scram-sha-256}), a named administrator \field{neumatishop_admin} with a random password passed as a Docker secret, and one login role per person (\secref{sec:ac}). \secref{sec:crypto} later turns on TLS, replaces \field{pg_hba.conf} with one that accepts only encrypted connections, and keeps query parameters out of the server log. \secref{sec:ac} also hands the objects to an owner without superuser rights and adds connection limits and session timeouts.
 
 \input{sections/installation-review.tex}
 
@@ -157,7 +157,8 @@ There are two kinds of role. A \emph{login role} is one person; it can connect b
 \field{shop_manager} & Supervise one shop: staff, orders, sales summary. & \field{manager} (shop~1) & Own shop.\\
 \field{higher_manager_role} & Company level: prices, promotions, all shops. Inherits \field{shop_manager}. & \field{higher_manager} & All shops.\\
 \field{payroll_role} & Read and change salaries with the payroll key (\secref{sec:crypto}). & \field{hr} & All salaries, only with the key.\\
-\field{neumatishop_admin} & Installs schema, roles and policies. Not a business role. & --- & Everything; not subject to RLS.\\
+\field{neumatishop_admin} & Installs schema, roles and policies. Superuser; not a business role. & --- & Everything; not subject to RLS.\\
+\field{neumatishop_owner} & Owns every table, view and function; \field{SECURITY DEFINER} functions run as it. Cannot log in, no members, no superuser rights. & --- & The NeumatiShop objects only.\\
 \bottomrule
 \end{longtable}
 }
@@ -194,7 +195,7 @@ GRANT UPDATE (first_name, last_name) ON customer TO customer_role;
 GRANT UPDATE (quantity) ON stock TO inventory_role;
 GRANT UPDATE (price) ON product TO higher_manager_role;
 \end{lstlisting}
-Customers change their e-mail and phone through \field{update_my_contact()}, which encrypts the new values (\secref{sec:crypto}). No role can write the identity columns \field{customer.login_role} and \field{employee.login_role}, so nobody but the administrator can change which record a login belongs to. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role.
+Customers change their e-mail and phone through \field{update_my_contact()}, which encrypts the new values (\secref{sec:crypto}). No role can write the identity columns \field{customer.login_role} and \field{employee.login_role}, so nobody but the administrator can change which record a login belongs to. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role. The same applies to the database: \field{PUBLIC} loses \field{CONNECT} and \field{TEMPORARY} on every database, only the six group roles may connect to the NeumatiShop database, and no login can create temporary tables or functions, which closes the usual route for leaky-function and \field{search_path} tricks.
 
 \textbf{4. Row-level security.} The policies need the customer or the shop of the login. Two helper functions look it up:
 \begin{lstlisting}
@@ -236,7 +237,7 @@ RLS is enabled on six tables. Policies are per role; when a role has several, a 
 \end{longtable}
 }
 
-\textbf{5. Controlled operations.} Writes that touch several tables are not granted directly. They run in \field{SECURITY DEFINER} functions: \field{checkout} (customer), \field{advance_order}, \field{set_tracking_number}, \field{cancel_order} (sales) and \field{shop_sales_summary} (managers). Such a function runs as the owner and bypasses RLS, so it repeats the rule itself:
+\textbf{5. Controlled operations.} Writes that touch several tables are not granted directly. They run in \field{SECURITY DEFINER} functions: \field{checkout} (customer), \field{advance_order}, \field{set_tracking_number}, \field{cancel_order} (sales) and \field{shop_sales_summary} (managers). Such a function runs as its owner, \field{neumatishop_owner}, and bypasses RLS, so it repeats the rule itself. Because the owner has no superuser rights, a flaw in one function reaches only the NeumatiShop data, not the server. The one exception is \field{vault.master_key()}, which must read the key file and therefore stays with the superuser:
 \begin{lstlisting}
 SELECT status INTO v_old FROM neumatishop.sales_order
 WHERE order_id = p_order AND shop_id = v_shop   -- v_shop = current_shop_id()
@@ -257,13 +258,13 @@ An order of another shop gives the same message as a missing one, so the functio
 \subsection{Managing access}
 Only the administrator can create roles, change memberships or edit the identity columns; no business role has \field{CREATEROLE} or a grant option. The normal operations are:
 \begin{itemize}
-\item \textbf{New employee:} create a login with a generated password, grant one group role with \field{INHERIT TRUE, SET FALSE}, and set \field{employee.login_role}. The shop of the employee record becomes the login's scope immediately.
-\item \textbf{New customer:} create a login, grant \field{customer_role}, set \field{customer.login_role}.
+\item \textbf{New employee:} create a login with a generated password, grant one group role with \field{INHERIT TRUE, SET FALSE}, set \field{employee.login_role}, and set a \field{CONNECTION LIMIT} (5 for staff). The shop of the employee record becomes the login's scope immediately.
+\item \textbf{New customer:} create a login, grant \field{customer_role}, set \field{customer.login_role} and a \field{CONNECTION LIMIT} of 3.
 \item \textbf{Change of shop:} update \field{employee.shop_id}. No grant changes; the policies follow the record.
 \item \textbf{Promotion to higher manager:} revoke \field{shop_manager}, grant \field{higher_manager_role}.
 \item \textbf{Leaver:} \field{ALTER ROLE ... NOLOGIN} at once, then revoke the membership and clear \field{login_role}. Even if the login still existed, an unmapped login sees no customer, order, stock or staff rows.
 \end{itemize}
-Because privileges sit on the six group roles, a change of a job function is one \field{GRANT} or \field{REVOKE} on the group, not one per person.
+Because privileges sit on the six group roles, a change of a job function is one \field{GRANT} or \field{REVOKE} on the group, not one per person. The connection limit is the exception: it belongs to the login and is not inherited, so every new login needs its own. The database itself accepts at most 50 connections, and every session gets a 30-second statement timeout, a 60-second limit for an idle open transaction and a 15-minute limit for an idle session; the administrator is exempt so that maintenance and backups are not cut off. A user can change the timeouts for their own session, so they prevent accidents rather than abuse; the connection limits are enforced by the server.
 
 \subsection{Access matrix}
 Table~\ref{tab:accessmatrix} is the implemented matrix for the business tables and functions of this section. \secref{sec:crypto} adds the views \field{customer_contact} and \field{supplier_offer}, \field{update_my_contact()}, and the encryption and payroll functions. Letters give the privilege, the small text below gives the rows in scope. Empty cells mean no privilege: the statement fails with \emph{permission denied}. The same matrix is encoded in \field{tests/access_matrix.py} and checked against the live database.
@@ -304,7 +305,7 @@ Table~\ref{tab:accessmatrix} is the implemented matrix for the business tables a
 \textsuperscript{2}\,Only \field{price}.\quad
 \textsuperscript{3}\,Only \field{quantity}.\quad
 \textsuperscript{4}\,Changed indirectly by \field{checkout} and \field{cancel_order}, never directly.\\
-No role has \field{DELETE} or \field{TRUNCATE}. The administrator owns all objects and is outside this matrix.
+No role has \field{DELETE} or \field{TRUNCATE}. All objects belong to \field{neumatishop_owner}, which cannot log in; the administrator is a superuser and outside this matrix.
 \end{minipage}
 \end{table}
 
@@ -337,8 +338,8 @@ SELECT * FROM employee_private;
 \field{access.sh} & 13 & Quick demo checks per role.\\
 \field{access_matrix.py} & 861 & Every role against every table, operation and column; visible rows per login; other logins' passwords rejected.\\
 \field{rls_scenarios.py} & 54 & Customer and shop isolation; unlinked and re-linked logins.\\
-\field{attack_surface.py} & 310 & Escalation attempts, leaky functions, server file access, wrong passwords.\\
-\field{security_catalog.py} & 202 & Role attributes, exact policy set, function settings, \field{PUBLIC} rights.\\
+\field{attack_surface.py} & 344 & Escalation attempts, leaky functions, server file access, wrong passwords, temporary objects, connection limits.\\
+\field{security_catalog.py} & 226 & Role attributes, object owner, exact policy set, function settings, \field{PUBLIC} rights, limits and timeouts.\\
 \field{schema_integrity.py} & 66 & Constraints and seed data: keys, uniqueness and value rules.\\
 \field{encryption.py} & 192 & TLS, what is stored, who may decrypt, integrity, key rotation (\secref{sec:crypto}).\\
 \field{business_actions.py} & 43 & Business functions enforce customer and shop rules.\\

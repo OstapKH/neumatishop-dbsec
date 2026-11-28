@@ -9,14 +9,14 @@
  arr/.style={-{Stealth[length=2.2mm]},line width=.6pt},
  no/.style={-{Stealth[length=2mm]},line width=.55pt,draw=UniLuRed},
  num/.style={circle,fill=UniLuBlue,text=white,font=\scriptsize\bfseries,inner sep=1.3pt}]
-\node[stp] (s1) at (0,0) {\textbf{Authentication} --- \texttt{pg\_hba.conf}: a TCP login needs TLS and a SCRAM-SHA-256 password. The session gets a fixed \texttt{session\_user}.};
+\node[stp] (s1) at (0,0) {\textbf{Authentication} --- \texttt{pg\_hba.conf}: a TCP login needs TLS, a SCRAM-SHA-256 password and \texttt{CONNECT} on the database. The session gets a fixed \texttt{session\_user}.};
 \node[stp,below=.55cm of s1] (s2) {\textbf{Role resolution} --- the login inherits the privileges of its group role. \texttt{SET FALSE}: it cannot \texttt{SET ROLE} to the group.};
 \node[stp,below=.55cm of s2] (s3) {\textbf{Privilege check} --- \texttt{GRANT} on schema, table, column or function (\texttt{EXECUTE}). Evaluated before any row is read.};
 \node[stp,below=.55cm of s3] (s4) {\textbf{Row-level security} --- policies for the role add \texttt{USING} / \texttt{WITH CHECK} filters, e.g.\ \texttt{customer\_id = current\_customer\_id()} or \texttt{shop\_id = current\_shop\_id()}. Both look up \texttt{session\_user}.};
 \node[ok,below=.55cm of s4] (s5) {\textbf{Result} --- only rows in scope are returned or changed.};
 \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5} \draw[arr] (\a) -- (\b);
 \foreach \n/\k in {s1/1,s2/2,s3/3,s4/4} \node[num] at (\n.north west) {\k};
-\node[deny,right=.7cm of s1] (d1) {\textbf{Rejected}: \texttt{password authentication failed} or \texttt{no pg\_hba.conf entry} (no TLS)};
+\node[deny,right=.7cm of s1] (d1) {\textbf{Rejected}: \texttt{password authentication failed} or \texttt{no pg\_hba.conf entry} (no TLS), \texttt{permission denied for database}};
 \node[deny,right=.7cm of s2] (d2) {\textbf{Rejected}: \texttt{permission denied to set role}};
 \node[deny,right=.7cm of s3] (d3) {\textbf{Rejected}: \texttt{permission denied for table / column / function}};
 \node[deny,right=.7cm of s4,fill=black!4,draw=black!50] (d4) {\textbf{Silently filtered}: other rows are invisible; an \texttt{UPDATE} on them affects 0 rows};
