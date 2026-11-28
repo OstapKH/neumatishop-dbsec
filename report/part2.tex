@@ -53,6 +53,8 @@ We installed PostgreSQL~18.7 locally with the official Docker image \field{postg
 
 We kept the default settings of the image. The only changes are the ones needed so that different people can use the database with their own accounts: logins over TCP require a password (\texttt{-{}-auth-host=scram-sha-256}), the administrator is named \field{neumatishop_admin} with a random password passed as a Docker secret, and each person in the shop gets a separate login role (Section~\ref{sec:ac}).
 
+\input{sections/installation-review.tex}
+
 \clearpage
 \section{Design and threats}\label{sec:threats}
 
@@ -115,6 +117,8 @@ Read catalogue and shops & Everyone & Low & Public information.\\
 \bottomrule
 \end{longtable}
 }
+
+\input{sections/threats.tex}
 
 \clearpage
 \section{Access control}\label{sec:ac}
@@ -187,7 +191,7 @@ GRANT UPDATE (first_name, last_name, email, phone) ON customer TO customer_role;
 GRANT UPDATE (quantity) ON stock TO inventory_role;
 GRANT UPDATE (price) ON product TO higher_manager_role;
 \end{lstlisting}
-Section~\ref{sec:crypto} later revokes \field{email} and \field{phone} from that grant: they become encrypted columns, which customers change through a function that produces the ciphertext itself. The identity columns \field{customer.login_role} and \field{employee.login_role} are not in any grant, so nobody but the administrator can change who they are. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role.
+The identity columns \field{customer.login_role} and \field{employee.login_role} are not in any grant, so nobody but the administrator can change who they are. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role.
 
 \textbf{4. Identity mapping.} Two helper functions turn the login into the attribute RLS needs:
 \begin{lstlisting}
@@ -286,12 +290,11 @@ Table~\ref{tab:accessmatrix} is the complete implemented matrix. Letters give th
 
 \vspace{0.4em}
 \begin{minipage}{\textwidth}\scriptsize
-\textsuperscript{1}\,Only \field{first_name} and \field{last_name}; the encrypted contact details are changed through \field{update_my_contact} (Section~\ref{sec:crypto}).\quad
+\textsuperscript{1}\,Only \field{first_name}, \field{last_name}, \field{email}, \field{phone}.\quad
 \textsuperscript{2}\,Only \field{price}.\quad
 \textsuperscript{3}\,Only \field{quantity}.\quad
 \textsuperscript{4}\,Changed indirectly by \field{checkout} and \field{cancel_order}, never directly.\\
-No role has \field{DELETE} or \field{TRUNCATE}. The administrator owns all objects and is outside this matrix.\\
-The encrypted columns (\field{customer.email}, \field{customer.phone}, \field{supplier_product.cost_price}, \field{employee_private.salary}, all now \field{bytea}) are read through the views and functions of Section~\ref{sec:crypto}, which also adds \field{payroll_role} (demo login \field{hr}): it reads the salary \emph{ciphertext} and needs the payroll key to make anything of it.
+No role has \field{DELETE} or \field{TRUNCATE}. The administrator owns all objects and is outside this matrix.
 \end{minipage}
 \end{table}
 
@@ -303,7 +306,7 @@ Access is checked at two levels: by PostgreSQL on every statement, and by our te
 -- connected as alice                -- connected as bob
 SELECT order_id FROM sales_order;    SELECT order_id FROM sales_order;
 --  1, 2                             --  3
-UPDATE customer SET last_name = 'x'
+UPDATE customer SET phone = 'x'
  WHERE customer_id = 2;   -- UPDATE 0 (Bob's row is invisible)
 SELECT * FROM employee_private;
 -- ERROR: permission denied for table employee_private
@@ -322,11 +325,10 @@ SELECT * FROM employee_private;
 \textbf{Suite} & \textbf{Checks} & \textbf{What it shows}\\
 \midrule
 \field{access.sh} & 13 & Quick demo checks per role (also used in the video).\\
-\field{access_matrix.py} & 861 & Every role against every table, operation and column; visible rows per login; other logins' passwords rejected.\\
-\field{rls_scenarios.py} & 54 & Customer and shop isolation; unlinked and re-linked logins.\\
+\field{access_matrix.py} & 854 & Every role against every table, operation and column; visible rows per login; other logins' passwords rejected.\\
+\field{rls_scenarios.py} & 51 & Customer and shop isolation; unlinked and re-linked logins.\\
 \field{attack_surface.py} & 310 & Escalation attempts, leaky functions, server file access, wrong passwords.\\
-\field{security_catalog.py} & 202 & Role attributes, exact policy set, function settings, \field{PUBLIC} rights.\\
-\field{encryption.py} & 187 & TLS, what is stored, who may decrypt, integrity, key rotation (Section~\ref{sec:crypto}).\\
+\field{security_catalog.py} & 172 & Role attributes, exact policy set, function settings, \field{PUBLIC} rights.\\
 \field{business_actions.py} & 43 & Business functions enforce customer and shop rules.\\
 \field{cancellation.py} & 29 & Cancellation limits, including another shop's order.\\
 \field{concurrency.py} & 175 & Locks and isolation levels under concurrent sessions.\\
@@ -335,13 +337,11 @@ SELECT * FROM employee_private;
 }
 
 The administrator can also inspect the configuration directly: \texttt{\textbackslash dp} and \texttt{\textbackslash du} in \field{psql} list grants and memberships, and \field{pg_policies} lists every policy with its condition.
-
 \clearpage
 \input{encryption.tex}
-
 \clearpage
 \addcontentsline{toc}{section}{References}
-\begin{thebibliography}{9}
+\begin{thebibliography}{99}
 \raggedright
 \bibitem{brief} University of Luxembourg. \emph{Database Security Project}, 2026. Supplied project brief, Part~2 sections 2--4.
 \bibitem{image} Docker Official Images. \emph{postgres}. \url{https://hub.docker.com/_/postgres}
@@ -349,9 +349,6 @@ The administrator can also inspect the configuration directly: \texttt{\textback
 \bibitem{roles} PostgreSQL Global Development Group. \emph{Database Roles}. \url{https://www.postgresql.org/docs/current/user-manag.html}
 \bibitem{rls} PostgreSQL Global Development Group. \emph{Row Security Policies}. \url{https://www.postgresql.org/docs/current/ddl-rowsecurity.html}
 \bibitem{secdef} PostgreSQL Global Development Group. \emph{CREATE FUNCTION: Writing SECURITY DEFINER Functions Safely}. \url{https://www.postgresql.org/docs/current/sql-createfunction.html}
-\bibitem{pgcrypto} PostgreSQL Global Development Group. \emph{pgcrypto}. \url{https://www.postgresql.org/docs/current/pgcrypto.html}
-\bibitem{ssl} PostgreSQL Global Development Group. \emph{Secure TCP/IP Connections with SSL}. \url{https://www.postgresql.org/docs/current/ssl-tcp.html}
-\bibitem{views} PostgreSQL Global Development Group. \emph{CREATE VIEW: Rules and Privileges}. \url{https://www.postgresql.org/docs/current/sql-createview.html}
-\bibitem{rfc4880} J. Callas, L. Donnerhacke, H. Finney, D. Shaw and R. Thayer. \emph{OpenPGP Message Format}, RFC~4880, 2007. \url{https://www.rfc-editor.org/rfc/rfc4880}
+\input{sections/refs-installation-threats.tex}
 \end{thebibliography}
 \end{document}
