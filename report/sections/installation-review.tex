@@ -36,7 +36,7 @@ Other TCP logins & \field{scram-sha-256}, every role and database, any address &
 \texttt{password\_\allowbreak encryption} & \field{scram-sha-256} & Strong password verifiers; MD5 is deprecated in version~18~\cite{pgrel18} & Unchanged (safe)\\
 Logging & \field{log_connections} empty; \field{log_disconnections} and \field{logging_collector} off; \field{log_statement = none} & No record of who connected or what changed~\cite{pglog} & Unchanged (T5)\\
 Limits & \field{statement_timeout = 0}, \field{max_connections = 100} & One session may run forever; all logins share 100 connections~\cite{pgclient,pgconn} & Unchanged (T7)\\
-Database rights & No ACL set, so \field{PUBLIC} keeps \field{CONNECT}, \field{TEMPORARY} and \field{EXECUTE} on new functions~\cite{pgpriv} & Any login can connect, create temporary objects and call functions & \field{EXECUTE} revoked per function (Section~\ref{sec:ac}); \field{CONNECT}, \field{TEMPORARY} kept (T6)\\
+Database rights & No ACL set, so \field{PUBLIC} keeps \field{CONNECT}, \field{TEMPORARY} and \field{EXECUTE} on new functions~\cite{pgpriv} & Any login can connect, create temporary objects and call functions & \field{EXECUTE} revoked per function (\secref{sec:ac}); \field{CONNECT}, \field{TEMPORARY} kept (T6)\\
 \field{public} schema & \field{PUBLIC} has \field{USAGE} only & Users cannot create objects in it & Our tables are in the separate \field{neumatishop} schema\\
 \texttt{data\_\allowbreak checksums} & \field{on} & Storage corruption is detected~\cite{pgrel18} & Unchanged (safe)\\
 Encryption at rest & None built in~\cite{pgenc} & Data volume and dumps are readable in clear & Unchanged in this section (T4)\\
@@ -44,4 +44,4 @@ Encryption at rest & None built in~\cite{pgenc} & Data volume and dumps are read
 \end{longtable}
 }
 
-Three defaults are already safe: SCRAM password hashing, data checksums and the locked \field{public} schema. The others become threats T1--T7 in Section~\ref{sec:threat-list}.
+Three defaults are already safe: SCRAM password hashing, data checksums and the locked \field{public} schema. The others become threats T1--T7 in \secref{sec:threat-list}.

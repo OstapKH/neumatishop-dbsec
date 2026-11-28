@@ -16,6 +16,8 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcommand{\field}[1]{\texttt{\detokenize{#1}}}
+% "Section N" as one link (the whole phrase is clickable, not only the number).
+\newcommand{\secref}[1]{\hyperref[#1]{Section~\ref*{#1}}}
 \setlist{nosep,leftmargin=1.4em}
 \usepackage{listings,colortbl}
 \lstset{language=SQL,basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,
@@ -51,7 +53,7 @@ We installed PostgreSQL~18.7 locally with the official Docker image \field{postg
 \field{docker run -e POSTGRES_PASSWORD=... postgres:18-alpine}
 \end{center}
 
-We kept the defaults of the image and changed only what several people need to use the database with their own accounts: password logins over TCP (\texttt{-{}-auth-host=scram-sha-256}), a named administrator \field{neumatishop_admin} with a random password passed as a Docker secret, and one login role per person (Section~\ref{sec:ac}). Section~\ref{sec:crypto} later turns on TLS, replaces \field{pg_hba.conf} with one that accepts only encrypted connections, and keeps query parameters out of the server log.
+We kept the defaults of the image and changed only what several people need to use the database with their own accounts: password logins over TCP (\texttt{-{}-auth-host=scram-sha-256}), a named administrator \field{neumatishop_admin} with a random password passed as a Docker secret, and one login role per person (\secref{sec:ac}). \secref{sec:crypto} later turns on TLS, replaces \field{pg_hba.conf} with one that accepts only encrypted connections, and keeps query parameters out of the server log.
 
 \input{sections/installation-review.tex}
 
@@ -59,7 +61,7 @@ We kept the defaults of the image and changed only what several people need to u
 \section{Design and threats}\label{sec:threats}
 
 \subsection{Design changes since Part 1}
-The tables and relationships of Part~1 are unchanged. Access control adds two identity columns, \field{customer.login_role} and \field{employee.login_role}. Each links one PostgreSQL login to one customer or one employee, and the employee record also gives the login its shop. Row-level security uses these links to limit each login to its own customer or shop (Section~\ref{sec:ac}). Encryption later stores \field{email}, \field{phone}, \field{cost_price} and \field{salary} as encrypted \field{bytea} and adds \field{customer.email_index} for look-ups by e-mail (Section~\ref{sec:crypto}).
+The tables and relationships of Part~1 are unchanged. Access control adds two identity columns, \field{customer.login_role} and \field{employee.login_role}. Each links one PostgreSQL login to one customer or one employee, and the employee record also gives the login its shop. Row-level security uses these links to limit each login to its own customer or shop (\secref{sec:ac}). Encryption later stores \field{email}, \field{phone}, \field{cost_price} and \field{salary} as encrypted \field{bytea} and adds \field{customer.email_index} for look-ups by e-mail (\secref{sec:crypto}).
 
 The Part~1 \emph{shop manager} is split into two roles. A shop manager sees their own shop. A \emph{higher manager} can also change prices and promotions, and sees every shop. We made this change because a price applies to every shop: if every shop manager could change it, one shop could change the prices of all the others.
 
@@ -77,7 +79,7 @@ We use four levels: \textbf{Public} (may be shown to anyone), \textbf{Internal} 
 \textbf{Data} & \textbf{Level} & \textbf{Reason}\\
 \midrule
 \endhead
-\field{employee_private.salary} & Restricted & Payroll data; disclosure harms employees and labour relations. No business role reads it; only the payroll login can, with its own key (Section~\ref{sec:crypto}).\\
+\field{employee_private.salary} & Restricted & Payroll data; disclosure harms employees and labour relations. No business role reads it; only the payroll login can, with its own key (\secref{sec:crypto}).\\
 Credentials (password verifiers, admin secret) & Restricted & Allow anyone to act as the account holder.\\
 \field{customer}: name, e-mail, phone & Confidential (personal) & Personal data under the GDPR; also usable for phishing.\\
 \field{sales_order}: delivery address, order history, payment status & Confidential (personal) & Reveals where customers live and what they buy.\\
@@ -154,7 +156,7 @@ There are two kinds of role. A \emph{login role} is one person; it can connect b
 \field{inventory_role} & Stock levels, suppliers, supplier offers. & \field{inventory} (shop~1) & Stock of own shop; all suppliers.\\
 \field{shop_manager} & Supervise one shop: staff, orders, sales summary. & \field{manager} (shop~1) & Own shop.\\
 \field{higher_manager_role} & Company level: prices, promotions, all shops. Inherits \field{shop_manager}. & \field{higher_manager} & All shops.\\
-\field{payroll_role} & Read and change salaries with the payroll key (Section~\ref{sec:crypto}). & \field{hr} & All salaries, only with the key.\\
+\field{payroll_role} & Read and change salaries with the payroll key (\secref{sec:crypto}). & \field{hr} & All salaries, only with the key.\\
 \field{neumatishop_admin} & Installs schema, roles and policies. Not a business role. & --- & Everything; not subject to RLS.\\
 \bottomrule
 \end{longtable}
@@ -175,7 +177,7 @@ Figure~\ref{fig:acflow} shows the checks PostgreSQL runs on every statement. A s
 \caption{Access decision for one statement. Steps 1--3 reject with an error; step 4 filters rows silently.}\label{fig:acflow}
 \end{figure}
 
-\textbf{1. Authentication.} Every person has an individual login with a SCRAM-SHA-256 password. A TCP connection needs both TLS and a valid password; anything else matches no line in \field{pg_hba.conf} and is rejected (Section~\ref{sec:crypto}). The authenticated name is \field{session_user} and cannot change during the session.
+\textbf{1. Authentication.} Every person has an individual login with a SCRAM-SHA-256 password. A TCP connection needs both TLS and a valid password; anything else matches no line in \field{pg_hba.conf} and is rejected (\secref{sec:crypto}). The authenticated name is \field{session_user} and cannot change during the session.
 
 \textbf{2. Role membership.} Privileges are granted only to group roles. Logins are added with:
 \begin{lstlisting}
@@ -192,7 +194,7 @@ GRANT UPDATE (first_name, last_name) ON customer TO customer_role;
 GRANT UPDATE (quantity) ON stock TO inventory_role;
 GRANT UPDATE (price) ON product TO higher_manager_role;
 \end{lstlisting}
-Customers change their e-mail and phone through \field{update_my_contact()}, which encrypts the new values (Section~\ref{sec:crypto}). No role can write the identity columns \field{customer.login_role} and \field{employee.login_role}, so nobody but the administrator can change which record a login belongs to. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role.
+Customers change their e-mail and phone through \field{update_my_contact()}, which encrypts the new values (\secref{sec:crypto}). No role can write the identity columns \field{customer.login_role} and \field{employee.login_role}, so nobody but the administrator can change which record a login belongs to. Default \field{EXECUTE} for \field{PUBLIC} is revoked on every function and granted back per role.
 
 \textbf{4. Row-level security.} The policies need the customer or the shop of the login. Two helper functions look it up:
 \begin{lstlisting}
@@ -249,7 +251,7 @@ An order of another shop gives the same message as a missing one, so the functio
 \item Sales staff cannot change the payment status.
 \item Inventory staff cannot see orders or customers.
 \item Managers read orders but do not process them.
-\item No business role can read salaries; only the payroll login can (Section~\ref{sec:crypto}).
+\item No business role can read salaries; only the payroll login can (\secref{sec:crypto}).
 \end{itemize}
 
 \subsection{Managing access}
@@ -264,7 +266,7 @@ Only the administrator can create roles, change memberships or edit the identity
 Because privileges sit on the six group roles, a change of a job function is one \field{GRANT} or \field{REVOKE} on the group, not one per person.
 
 \subsection{Access matrix}
-Table~\ref{tab:accessmatrix} is the implemented matrix for the business tables and functions of this section. Section~\ref{sec:crypto} adds the views \field{customer_contact} and \field{supplier_offer}, \field{update_my_contact()}, and the encryption and payroll functions. Letters give the privilege, the small text below gives the rows in scope. Empty cells mean no privilege: the statement fails with \emph{permission denied}. The same matrix is encoded in \field{tests/access_matrix.py} and checked against the live database.
+Table~\ref{tab:accessmatrix} is the implemented matrix for the business tables and functions of this section. \secref{sec:crypto} adds the views \field{customer_contact} and \field{supplier_offer}, \field{update_my_contact()}, and the encryption and payroll functions. Letters give the privilege, the small text below gives the rows in scope. Empty cells mean no privilege: the statement fails with \emph{permission denied}. The same matrix is encoded in \field{tests/access_matrix.py} and checked against the live database.
 
 \begin{table}[htbp]
 \centering
@@ -338,7 +340,7 @@ SELECT * FROM employee_private;
 \field{attack_surface.py} & 310 & Escalation attempts, leaky functions, server file access, wrong passwords.\\
 \field{security_catalog.py} & 202 & Role attributes, exact policy set, function settings, \field{PUBLIC} rights.\\
 \field{schema_integrity.py} & 66 & Constraints and seed data: keys, uniqueness and value rules.\\
-\field{encryption.py} & 192 & TLS, what is stored, who may decrypt, integrity, key rotation (Section~\ref{sec:crypto}).\\
+\field{encryption.py} & 192 & TLS, what is stored, who may decrypt, integrity, key rotation (\secref{sec:crypto}).\\
 \field{business_actions.py} & 43 & Business functions enforce customer and shop rules.\\
 \field{cancellation.py} & 29 & Cancellation limits, including another shop's order.\\
 \field{concurrency.py} & 175 & Locks and isolation levels under concurrent sessions.\\
