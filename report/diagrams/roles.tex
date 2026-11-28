@@ -18,14 +18,16 @@
 \node[login] (inv)   at (0,-4.2)  {inventory};
 \node[login] (man)   at (0,-5.45) {manager};
 \node[login] (hm)    at (0,-6.7)  {higher\_manager};
+\node[login] (hr)    at (0,-7.95) {hr};
 % Groups
 \node[group] (gc) at (5.3,-.42)  {customer\_role};
 \node[group] (gs) at (5.3,-2.52) {sales\_role};
 \node[group] (gi) at (5.3,-4.2)  {inventory\_role};
 \node[group] (gm) at (5.3,-5.45) {shop\_manager};
 \node[group] (gh) at (5.3,-6.7)  {higher\_manager\_role};
+\node[group] (gp) at (5.3,-7.95) {payroll\_role};
 % Memberships
-\foreach \a/\b in {alice/gc,bob/gc,sc/gs,sn/gs,inv/gi,man/gm,hm/gh}
+\foreach \a/\b in {alice/gc,bob/gc,sc/gs,sn/gs,inv/gi,man/gm,hm/gh,hr/gp}
  \draw[mem] (\a.east) -- (\b.west);
 \draw[inh] (gh.north) -- node[right,lbl,text=UniLuBlue]{inherits} (gm.south);
 % Mapping
@@ -34,10 +36,12 @@
 \draw[mem,dashed] (gc.east) -- (mc.west);
 \foreach \g in {gs,gi,gm} \draw[mem,dashed] (\g.east) -- (ms.west);
 \draw[mem,dashed] (gh.east) -- node[lbl,below,sloped]{all shops} (ms.south west);
+\node[map] (mp) at (10.6,-7.95) {payroll key held by HR\\not stored on the server};
+\draw[mem,dotted] (gp.east) -- node[lbl,above]{needs} (mp.west);
 % Admin
 \node[draw=UniLuRed,line width=.8pt,rounded corners=2pt,fill=UniLuRed!6,align=center,font=\scriptsize,text width=3.6cm]
- (adm) at (10.6,-6.7) {\texttt{neumatishop\_admin}\\owner of all objects, setup only,\\not subject to RLS};
+ (adm) at (10.6,-2.45) {\texttt{neumatishop\_admin}\\owner of all objects, setup only,\\not subject to RLS};
 % Legend
-\draw[mem] (-.9,-7.75) -- ++(.8,0) node[right,lbl]{member: \texttt{INHERIT TRUE, SET FALSE}};
-\draw[mem,dashed] (5.3,-7.75) -- ++(.8,0) node[right,lbl]{RLS uses this mapping};
+\draw[mem] (-.9,-9.0) -- ++(.8,0) node[right,lbl]{member: \texttt{INHERIT TRUE, SET FALSE}};
+\draw[mem,dashed] (5.3,-9.0) -- ++(.8,0) node[right,lbl]{RLS uses this mapping};
 \end{tikzpicture}
