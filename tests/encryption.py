@@ -141,6 +141,26 @@ login('inventory', """SELECT cost_price FROM neumatishop.supplier_offer
                       WHERE supplier_id = 1 AND product_id = 1""",
       '65.00', 'a decrypted cost price matches the seeded value')
 
+# Inventory may write cost prices, but only as ciphertext from encrypt_cost:
+# plaintext, junk bytes or another key's ciphertext would break supplier_offer.
+login('inventory', """BEGIN;
+    UPDATE neumatishop.supplier_product SET cost_price = neumatishop.encrypt_cost(70)
+     WHERE supplier_id = 1 AND product_id = 1;
+    SELECT cost_price FROM neumatishop.supplier_offer WHERE supplier_id = 1 AND product_id = 1;
+    ROLLBACK;""", '70.00', 'updating a cost price through encrypt_cost')
+contact_ct = as_admin("SELECT encode(email, 'hex') FROM neumatishop.customer LIMIT 1").stdout.strip()
+for value, what in (("convert_to('-5', 'UTF8')", 'a plaintext cost price'),
+                    ("'\\xdeadbeef'::bytea", 'arbitrary bytes as a cost price'),
+                    (f"decode('{contact_ct}', 'hex')", 'ciphertext under another key')):
+    fails('inventory', f"""UPDATE neumatishop.supplier_product SET cost_price = {value}
+                           WHERE supplier_id = 1 AND product_id = 1""",
+          'must be written with neumatishop.encrypt_cost', f'storing {what} is refused')
+fails('inventory', """INSERT INTO neumatishop.supplier_product
+                      SELECT 1, product_id, convert_to('12', 'UTF8') FROM neumatishop.product
+                      WHERE product_id NOT IN (SELECT product_id FROM neumatishop.supplier_product
+                                               WHERE supplier_id = 1) LIMIT 1""",
+      'must be written with neumatishop.encrypt_cost', 'inserting a plaintext cost price is refused')
+
 # Separate keys per purpose: a wrapper only opens its own class of data.
 denied('inventory', "SELECT neumatishop.decrypt_contact(customer_id, email) FROM neumatishop.customer",
        'decrypting customer contacts')

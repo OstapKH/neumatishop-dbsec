@@ -179,8 +179,9 @@ s.check('schema neumatishop owned by administrator',
         [['t']])
 s.check('no ALTER DEFAULT PRIVILEGES entries', rows('SELECT count(*) FROM pg_catalog.pg_default_acl', 'd'), [['0']])
 s.check('no event triggers', rows('SELECT count(*) FROM pg_catalog.pg_event_trigger', 't'), [['0']])
-# One user trigger, and only one: it keeps the e-mail blind index in step with
-# the ciphertext. Anything else here could bypass the checks of Section 4.
+# Exactly two user triggers: one keeps the e-mail blind index in step with the
+# ciphertext, the other refuses cost prices not produced by encrypt_cost.
+# Anything else here could bypass the checks of Section 4.
 s.check('exactly the expected user triggers',
         rows("""SELECT c.relname, t.tgname, p.proname, p.prosecdef
             FROM pg_catalog.pg_trigger t
@@ -188,7 +189,8 @@ s.check('exactly the expected user triggers',
             JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
             WHERE c.relnamespace = 'neumatishop'::regnamespace AND NOT t.tgisinternal
             ORDER BY 1, 2""", 'triggers'),
-        [['customer', 'customer_email_index', 'customer_index_sync', 't']])
+        [['customer', 'customer_email_index', 'customer_index_sync', 't'],
+         ['supplier_product', 'supplier_cost_ciphertext', 'supplier_cost_check', 't']])
 s.check('no extensions beyond plpgsql and pgcrypto',
         rows("SELECT string_agg(extname, ',' ORDER BY extname) FROM pg_catalog.pg_extension", 'e'),
         [['pgcrypto,plpgsql']])

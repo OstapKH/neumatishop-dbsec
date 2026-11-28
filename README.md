@@ -1,14 +1,14 @@
-# NeumatiShop Database Security Part 1
+# NeumatiShop Database Security
 
-Part 1 database-design report for the University of Luxembourg, academic year
+Database Security project for the University of Luxembourg, academic year
 2026–2027. The scenario is a tyre retailer operating several shops.
 
-The Part 1 report describes the proposed access scopes. Customer and shop
-scopes are implemented with row-level security, as documented below.
-The project contains the scenario and PostgreSQL selection, conceptual Chen
-model, logical relational design, and actors with their proposed actions.
-A local PostgreSQL container provides the corresponding schema and fictional
-sample records for exploring the design.
+Part 1 covers the scenario and PostgreSQL selection, the conceptual Chen
+model, the logical relational design, and the actors with their actions.
+Part 2 covers the baseline installation review, design and threats, access
+control, the database setup, and encryption. A local PostgreSQL container
+provides the schema, fictional sample records, row-level security and column
+encryption described in the reports.
 
 ## Local database
 
@@ -63,7 +63,8 @@ make logs   # Follow database logs while the container is running.
 ## Report
 
 Upload `report/` to Overleaf and select `main.tex` (Part 1) or `part2.tex`
-(Part 2: installation review, threats and access control), or compile both locally:
+(Part 2: installation review, threats, access control and encryption), or
+compile both locally:
 
 ```sh
 make report
@@ -72,7 +73,7 @@ make report
 Requirements: a TeX distribution with `latexmk`, or Tectonic. Generated PDFs are
 written to `build/report/`. Add team names and student IDs in `report/team.tex`.
 Part 1 contains Sections 1 and 2 followed by its references. Part 2 is numbered
-like the project brief (Sections 2–4). All pages remain portrait.
+like the project brief (Sections 2–6). All pages remain portrait.
 
 ## Diagrams
 
