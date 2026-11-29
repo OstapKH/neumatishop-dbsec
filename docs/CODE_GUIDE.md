@@ -43,6 +43,11 @@ mindmap
       Key rotation
       database/init/006_rewrite.sh
       scripts/payroll.sh
+    Hardening
+      database/init/007_hardening.sql
+      neumatishop_owner owns the objects (no superuser)
+      No CONNECT or TEMPORARY for PUBLIC
+      Connection limits and session timeouts
     Verify behavior
       tests/access_matrix.py
       tests/security_catalog.py

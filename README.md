@@ -31,10 +31,10 @@ files are ignored by Git. The connection defaults are:
 - Password: the value in `.secrets/db_password`
 - TLS: required for every TCP connection (`sslmode=disable` is refused)
 
-Inside `psql`, explore the eleven tables:
+Inside `psql`, explore the eleven tables (the database's default `search_path`
+already points to the `neumatishop` schema):
 
 ```sql
-SET search_path = neumatishop, pg_catalog;
 \dt
 SELECT * FROM sales_order;
 SELECT * FROM order_line;
@@ -134,8 +134,9 @@ shops. Shop managers read their shop's orders and employees. The higher manager
 is company-wide: it reads every shop's orders and employees and changes prices
 and promotions. Business roles cannot write to `employee`, so staff cannot move
 themselves to another shop. A staff login without a linked employee sees no
-shop rows. RLS also hides inactive catalogue products from customers. The administrator
-remains the object owner and is not subject to RLS. Because the e-mail blind index is unique, a customer who tries to take another
+shop rows. RLS also hides inactive catalogue products from customers. The tables, views and
+functions are owned by `neumatishop_owner`, a role without login or superuser
+rights (see Hardening); the administrator is a superuser and is not subject to RLS. Because the e-mail blind index is unique, a customer who tries to take another
 customer's address through `update_my_contact` gets a uniqueness error, which
 reveals that the address exists.
 
@@ -197,6 +198,32 @@ Further suites in `tests/`:
 against the current project. `make test-fresh` builds a separate disposable
 project (`neumatishop-dbsec-test`, port 55433), runs everything, then removes
 that project and its volume; your normal instance is not touched.
+## Hardening
+
+`database/init/007_hardening.sql` runs last and applies three changes:
+
+- **Object owner.** Every table, view and function in the `neumatishop` and
+  `vault` schemas is owned by `neumatishop_owner`, which cannot log in, has no
+  members and no superuser rights. The `SECURITY DEFINER` functions therefore
+  no longer run as superuser. The only exception is `vault.master_key()`,
+  which must read the key file and stays with the superuser.
+- **Connections.** `PUBLIC` may no longer connect to any database or create
+  temporary objects. `CONNECT` on this database is granted to the six group
+  roles; nobody but the administrator can create temporary tables or functions.
+- **Limits and timeouts.** Each login has a connection limit (customers 3,
+  staff 5, `hr` 2) and the database allows 50 connections. Sessions get
+  `statement_timeout = 30s`, `idle_in_transaction_session_timeout = 60s` and
+  `idle_session_timeout = 15min`; the administrator is exempt. Users can change
+  the timeouts for their own session, so they prevent accidents rather than
+  abuse; the connection limits are enforced.
+
+The database also sets `search_path = neumatishop, pg_catalog`, so queries can
+use plain table names such as `sales_order`.
+
+A new login needs its own connection limit, for example
+`ALTER ROLE carol CONNECTION LIMIT 3;`, because limits are not inherited from
+the group role.
+
 ## Encryption
 
 Three things are encrypted, for three different reasons. The details and the

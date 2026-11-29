@@ -76,11 +76,11 @@ s.check('trust is only used on the local Unix socket',
 s.check('password_encryption', rows('SHOW password_encryption', 'setting'), [['scram-sha-256']])
 s.check('listen_addresses (container-internal; host port bound to loopback by Compose)',
         rows('SHOW listen_addresses', 'setting'), [['*']])
-s.check('bootstrap admin is the superuser that owns the objects',
+s.check('bootstrap admin is a superuser (it administers, but no longer owns the objects)',
         rows("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user", 'admin'), [['t']])
 
 # ownership, RLS, ACLs
-owners = rows("""SELECT c.relname, c.relkind, pg_catalog.pg_get_userbyid(c.relowner) = current_user,
+owners = rows("""SELECT c.relname, c.relkind, pg_catalog.pg_get_userbyid(c.relowner) = 'neumatishop_owner',
         c.relrowsecurity, c.relforcerowsecurity, coalesce(c.relacl::text, '')
     FROM pg_catalog.pg_class c WHERE c.relnamespace = 'neumatishop'::regnamespace
       AND c.relkind IN ('r','S','v','m','f','p') ORDER BY 1""", 'relations')
@@ -97,7 +97,7 @@ s.check('every view is a security_invoker view, so row-level security still appl
               AND c.relkind = 'v' ORDER BY 1""", 'views'),
         [[name, 't'] for name in sorted(VIEWS)])
 for name, kind, owned, rls, force, acl in owners:
-    s.check(f'{name}: owned by the administrator', owned, 't')
+    s.check(f'{name}: owned by neumatishop_owner', owned, 't')
     s.check(f'{name}: no PUBLIC grant', acl.startswith('{=') or ',=' in acl, False)
     if kind == 'r':
         s.check(f'{name}: row level security enabled', rls, 't' if name in RLS else 'f')
@@ -154,7 +154,7 @@ s.check('no policy applies to PUBLIC',
 
 # functions
 funcs = {r[0]: r[1:] for r in rows("""SELECT p.proname, p.prosecdef, p.provolatile,
-        array_to_string(p.proconfig, ';'), pg_catalog.pg_get_userbyid(p.proowner) = current_user,
+        array_to_string(p.proconfig, ';'), pg_catalog.pg_get_userbyid(p.proowner) = 'neumatishop_owner',
         pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE'), p.proleakproof
     FROM pg_catalog.pg_proc p WHERE p.pronamespace = 'neumatishop'::regnamespace""", 'functions')}
 s.check('expected security functions exist', sorted(funcs),
@@ -163,7 +163,7 @@ s.check('expected security functions exist', sorted(funcs),
          'rotate_payroll_key', 'set_salary', 'set_tracking_number', 'shop_sales_summary',
          'update_my_contact'])
 for fn, values in funcs.items():
-    s.check(f'{fn}: SECURITY DEFINER, expected volatility, pinned search_path, admin-owned, no PUBLIC EXECUTE, not leakproof',
+    s.check(f'{fn}: SECURITY DEFINER, expected volatility, pinned search_path, owned by neumatishop_owner, no PUBLIC EXECUTE, not leakproof',
             values, ['t', 'v' if fn in ('checkout', 'advance_order', 'cancel_order', 'set_tracking_number',
                                         'update_my_contact', 'encrypt_cost', 'set_salary',
                                         'rotate_payroll_key') else 's',
@@ -174,9 +174,10 @@ for role in GROUPS + USERS:
         pg_catalog.has_schema_privilege('{role}', 'public', 'CREATE'),
         pg_catalog.has_database_privilege('{role}', current_database(), 'CREATE')""", role)
     s.check(f'{role}: cannot CREATE in neumatishop, public or the database', got, [['f', 'f', 'f']])
-s.check('schema neumatishop owned by administrator',
-        rows("SELECT pg_catalog.pg_get_userbyid(nspowner) = current_user FROM pg_catalog.pg_namespace WHERE nspname='neumatishop'", 'n'),
-        [['t']])
+s.check('schemas neumatishop and vault owned by neumatishop_owner',
+        rows("""SELECT nspname, pg_catalog.pg_get_userbyid(nspowner) FROM pg_catalog.pg_namespace
+            WHERE nspname IN ('neumatishop', 'vault') ORDER BY 1""", 'n'),
+        [['neumatishop', 'neumatishop_owner'], ['vault', 'neumatishop_owner']])
 s.check('no ALTER DEFAULT PRIVILEGES entries', rows('SELECT count(*) FROM pg_catalog.pg_default_acl', 'd'), [['0']])
 s.check('no event triggers', rows('SELECT count(*) FROM pg_catalog.pg_event_trigger', 't'), [['0']])
 # Exactly two user triggers: one keeps the e-mail blind index in step with the
@@ -203,5 +204,63 @@ for role in GROUPS + USERS:
             rows(f"""SELECT pg_catalog.has_schema_privilege('{role}', 'vault', 'USAGE'),
                 pg_catalog.has_table_privilege('{role}', 'vault.data_key', 'SELECT')""", role),
             [['f', 'f']])
+
+# The owner of every business object (007_hardening.sql, threat T2): a plain
+# role that cannot log in, has no members and holds no superuser rights, so a
+# flaw in a SECURITY DEFINER function stays inside the NeumatiShop objects.
+s.check('neumatishop_owner: no login, superuser, createrole, createdb, bypassrls, replication',
+        rows("""SELECT rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication
+            FROM pg_catalog.pg_roles WHERE rolname = 'neumatishop_owner'""", 'owner'),
+        [['f', 'f', 'f', 'f', 'f', 'f']])
+s.check('neumatishop_owner: has no members and is a member of nothing',
+        rows("""SELECT count(*) FROM pg_catalog.pg_auth_members
+            WHERE 'neumatishop_owner'::regrole IN (roleid, member)""", 'owner members'), [['0']])
+s.check('neumatishop_owner: member of no predefined pg_* role',
+        rows(f"""SELECT r.rolname FROM pg_catalog.pg_roles r
+            WHERE r.rolname = ANY (ARRAY{PREDEFINED!r})
+              AND pg_catalog.pg_has_role('neumatishop_owner', r.oid, 'MEMBER')""", 'owner predefined'), [])
+s.check('only vault.master_key() and the pgcrypto functions still run as superuser',
+        rows("""SELECT p.oid::regprocedure::text FROM pg_catalog.pg_proc p
+            WHERE p.pronamespace IN ('neumatishop'::regnamespace, 'vault'::regnamespace)
+              AND p.proowner <> 'neumatishop_owner'::regrole
+              AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d
+                              WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')""",
+             'superuser functions'), [['vault.master_key()']])
+s.check('every vault table, view and function (outside pgcrypto) is owned by neumatishop_owner',
+        rows("""SELECT count(*) FROM pg_catalog.pg_class c
+            WHERE c.relnamespace = 'vault'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'p')
+              AND c.relowner <> 'neumatishop_owner'::regrole""", 'vault relations'), [['0']])
+
+# Who may connect, temporary objects, limits and timeouts (007_hardening.sql,
+# threats T6 and T7).
+s.check('PUBLIC may neither connect to nor create temporary objects in any database',
+        rows("""SELECT datname FROM pg_catalog.pg_database WHERE datallowconn
+              AND (pg_catalog.has_database_privilege('public', oid, 'CONNECT')
+                   OR pg_catalog.has_database_privilege('public', oid, 'TEMPORARY'))""", 'db public'), [])
+for role in GROUPS + USERS + ['payroll_role', 'hr']:
+    s.check(f'{role}: connects to this database only, without TEMPORARY anywhere',
+            rows(f"""SELECT count(*) FILTER (WHERE pg_catalog.has_database_privilege('{role}', oid, 'CONNECT')
+                                              <> (datname = current_database())),
+                       count(*) FILTER (WHERE pg_catalog.has_database_privilege('{role}', oid, 'TEMPORARY'))
+                FROM pg_catalog.pg_database WHERE datallowconn""", f'{role} db'),
+            [['0', '0']])
+LIMITS = {'alice': 3, 'bob': 3, 'sales_central': 5, 'sales_north': 5, 'inventory': 5,
+          'manager': 5, 'higher_manager': 5, 'hr': 2}
+s.check('every login has its connection limit',
+        {r[0]: int(r[1]) for r in rows("""SELECT rolname, rolconnlimit FROM pg_catalog.pg_roles
+            WHERE rolcanlogin AND NOT rolsuper""", 'limits')}, LIMITS)
+s.check('database connection limit', rows(
+    "SELECT datconnlimit FROM pg_catalog.pg_database WHERE datname = current_database()", 'datconnlimit'),
+    [['50']])
+s.check('session timeouts and default search_path for this database',
+        rows("""SELECT array_to_string(setconfig, ';') FROM pg_catalog.pg_db_role_setting
+            WHERE setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+              AND setrole = 0""", 'db settings'),
+        [['statement_timeout=30s;idle_in_transaction_session_timeout=60s;idle_session_timeout=15min;search_path=neumatishop, pg_catalog']])
+s.check('the administrator is exempt from the timeouts (maintenance and backups)',
+        rows("""SELECT array_to_string(setconfig, ';') FROM pg_catalog.pg_db_role_setting
+            WHERE setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+              AND setrole = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)""", 'admin settings'),
+        [['statement_timeout=0;idle_in_transaction_session_timeout=0;idle_session_timeout=0']])
 
 s.finish()
