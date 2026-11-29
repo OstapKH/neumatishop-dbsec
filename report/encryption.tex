@@ -125,7 +125,7 @@ Compression is disabled to reduce information leakage through compression-relate
 The project uses a two-level key hierarchy, known as envelope encryption.
 
 \begin{itemize}
-\item \textbf{Master key:} A randomly generated 256-bit secret stored at /run/secrets/master\_key, outside the database volume. Its purpose is to encrypt the other keys. The file path is fixed to prevent users from redirecting the privileged function to other server files.
+\item \textbf{Master key:} A randomly generated 256-bit secret stored at /run/secrets/master\_key, outside the database volume. Its purpose is to encrypt the other keys. The file path is fixed to prevent users from redirecting the privileged function to other server files. Reading that file requires superuser rights, so vault.master\_key() is the only function in the project that keeps them; it takes no parameters and reads a single fixed path.
 \item \textbf{Data keys:} Three separate keys (contact, cost and index) are generated during initialization and stored in vault.data\_key, encrypted using the master key. The contact key encrypts customer contact details, the cost key encrypts supplier prices, and the index key generates email blind indexes.
 \end{itemize}
 
@@ -149,7 +149,7 @@ GRANT SELECT ON customer_contact TO customer_role, sales_role;
 
 Two details carry the design.
 
-The security\_invoker = true option ensures that the underlying table permissions and Row-Level Security policies are evaluated using the caller's privileges rather than those of the administrator who owns the view.
+The security\_invoker = true option ensures that the underlying table permissions and Row-Level Security policies are evaluated using the caller's privileges rather than those of neumatishop\_owner, which owns the view.
 
 The decryption functions also verify that the caller is authorized to access the requested information. For example, decrypt\_contact receives both the customer ID and the encrypted value. Before decrypting, it checks that the value belongs to the specified customer and that the caller has permission to access that customer.
 
@@ -158,7 +158,7 @@ This prevents the function from becoming a decryption oracle, where users could 
 Three additional security measures are applied:
 
 \begin{enumerate}
-\item SECURITY DEFINER functions execute with the permissions of their owner. Since the administrator bypasses RLS, each function explicitly checks the caller's authorization.
+\item SECURITY DEFINER functions execute with the permissions of their owner, neumatishop\_owner. That role owns the tables and is therefore exempt from RLS, so each function explicitly checks the caller's authorization. The role cannot log in, has no members and holds no superuser rights, so a flaw in one of these functions cannot reach beyond the objects it owns.
 \item Users must have EXECUTE permission on the decryption functions, even when accessing them through a view.
 \item The functions define a fixed search\_path to ensure that trusted database objects are used.
 \end{enumerate}
@@ -249,7 +249,7 @@ Database rotation operations are performed within transactions, ensuring that an
 
 Encryption keys must be backed up securely and separately from the database. Losing a key may make the corresponding encrypted information permanently unreadable, while storing keys and database backups together reduces the protection provided by encryption.
 
-The demonstration keys and passwords used in this project must be replaced before production use. A Key Management Service (KMS) is recommended for securely managing these secrets.
+The demonstration keys and passwords used in this project must be replaced before production use. A Key Management Service (KMS) is recommended for securely managing these secrets. These two points are where our design hands over to the backup strategy of Section~7.
 
 \paragraph{Cost.}\label{sec:cryptocost}
 On the sample instance (62 customers, 71 offers, 17 salaries): an address of about 24 characters becomes about 90 bytes, a cost price 71 and a salary 73, with 32 further bytes per customer for the blind index. Reading the 62 contacts through the view takes about 1.5\,ms against 0.2\,ms for the former plaintext column, and the 71 cost prices about 0.5\,ms. The \field{CHECK} constraints on \field{salary} and \field{cost_price} are gone and live in the sealing functions; ordering, ranges and \field{LIKE} on encrypted columns have no replacement beyond the blind index.
@@ -258,4 +258,4 @@ On the sample instance (62 customers, 71 offers, 17 salaries): an address of abo
 The tests/encryption.py suite, included in make test-fresh, performs 187 assertions against a fresh database instance using TLS and actual business logins. It verifies that unencrypted connections are rejected, sensitive columns contain encrypted bytea values, and business roles cannot directly modify encrypted columns or access the vault. It also checks encryption randomization, blind index determinism, decryption permissions, secure contact updates, payroll key validation, ciphertext integrity and successful key rotation. Additional static tests in tests/test\_repository.py verify safe key transmission, input validation and wrapper authorization. The existing access control tests remain applicable, demonstrating that encryption preserves the original security model.
 
 \subsection{Limitations}\label{sec:cryptolimits}
-Although the implementation improves data confidentiality, several limitations remain. The self-signed certificate encrypts network traffic but does not verify the server's identity with the current client configuration, requiring a trusted certificate and sslmode=verify-full in production. Compromised business accounts can still decrypt information within their permissions, while administrators can access server-managed keys and potentially obtain the payroll key during HR operations. End-to-end encryption would provide stronger salary protection by performing encryption and decryption entirely on the HR client. Blind indexes reveal email equality and allow authorized users to test specific addresses, while rejected email updates still indicate address unavailability. Additionally, an attacker controlling the database server could obtain the master key, a risk that external key management could reduce but not eliminate. Finally, all demonstration keys and passwords must be replaced before production deployment.
+Although the implementation improves data confidentiality, several limitations remain. The self-signed certificate encrypts network traffic but does not verify the server's identity with the current client configuration, requiring a trusted certificate and sslmode=verify-full in production. Compromised business accounts can still decrypt information within their permissions, while administrators can access server-managed keys and potentially obtain the payroll key during HR operations. End-to-end encryption would provide stronger salary protection by performing encryption and decryption entirely on the HR client. Blind indexes reveal email equality and allow authorized users to test specific addresses, while rejected email updates still indicate address unavailability. Additionally, an attacker controlling the database server could obtain the master key, a risk that external key management could reduce but not eliminate. Reading the master key file requires superuser rights, so vault.master\_key() retains them while every other function runs as the unprivileged owner role; its fixed body limits, but does not remove, the consequence of a flaw in that one function. Finally, all demonstration keys and passwords must be replaced before production deployment.
