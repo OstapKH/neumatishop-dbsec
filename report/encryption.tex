@@ -1,50 +1,61 @@
 % Section 6 of the project brief. Included from part2.tex.
-% The brief numbers encryption as Section 6; Section 5 (database setup) is the
-% running instance described in Section 4 and in the README.
 \setcounter{section}{5}
 \section{Encryption}\label{sec:crypto}
 
-Access control (\secref{sec:ac}) decides what a \emph{connected} user may ask for. It says nothing to somebody who never connects: an attacker who copies the data volume, walks off with a backup, reads a \field{pg_dump} from a shared folder, or listens on the network. Encryption is what protects the data in those cases, and it is also the only control that works against our own administrator, who owns every object and is exempt from row-level security.
+\subsection{Why encryption is needed}
+Access control (Section~\ref{sec:ac}) limits what a connected session may ask for. It does nothing against someone who never connects: an attacker who copies the data volume, takes a backup, reads a \field{pg_dump} or listens on the network. It also cannot restrain our own administrator, who owns every object and is exempt from row-level security.
 
-We use three mechanisms, shown together in Figure~\ref{fig:crypto}: TLS for everything on the wire, column encryption with a key hierarchy kept on the server for data that staff must read every day, and column encryption with a key that only the HR client holds for the one field nobody in the database may read.
+Three mechanisms answer those cases, shown together in Figure~\ref{fig:crypto}:
+
+\begin{enumerate}
+\item TLS for every network connection;
+\item column encryption with a key kept on the server, for data staff read every day;
+\item column encryption with a key held only by the client, for the one field no database role may read.
+\end{enumerate}
 
 \begin{figure}[htbp]
 \centering
 \resizebox{\textwidth}{!}{\input{diagrams/crypto_layers.tex}}
-\caption{Encryption layers and the key hierarchy. The master key is mounted from outside the data volume; the payroll key never reaches the server.}\label{fig:crypto}
+\caption{Encryption layers and key hierarchy. The master key is mounted from outside the data volume; the payroll key never reaches the server.}\label{fig:crypto}
 \end{figure}
 
-\subsection{What we encrypt, and what we deliberately do not}
-Encryption is not free, so we did not apply it everywhere. We follow one rule, taken from the classification in Table~\ref{tab:data}: \textbf{everything we classified Restricted or Confidential is encrypted in its column; Internal and Public data relies on access control and on encryption of the whole volume}. Table~\ref{tab:cryptochoice} applies that rule field by field, including the cases where we decided against it.
+\subsection{Which parts are encrypted}\label{sec:whatenc}
+Encrypting a column has a price, measured in Section~6.6: \field{CHECK} constraints cannot be evaluated, ordering and ranges are lost, storage and processing grow, and another key must be managed. We therefore applied encryption into strategically chosen columns.
+
+The encryption choices were made based on the data classification. \textbf{Restricted and Confidential data is encrypted in its column; Internal and Public data relies on access control and on encryption of the whole volume}.
 
 {\small
-\begin{longtable}{@{}L{0.26\textwidth}L{0.15\textwidth}L{0.22\textwidth}L{0.29\textwidth}@{}}
+\begin{longtable}{@{}L{0.24\textwidth}L{0.21\textwidth}L{0.47\textwidth}@{}}
 \caption{Encryption decisions.}\label{tab:cryptochoice}\\
 \toprule
-\textbf{Data} & \textbf{Level} & \textbf{Decision} & \textbf{Reason}\\
+\textbf{Data} & \textbf{Decision} & \textbf{Reason}\\
 \midrule
 \endfirsthead
 \toprule
-\textbf{Data} & \textbf{Level} & \textbf{Decision} & \textbf{Reason}\\
+\textbf{Data} & \textbf{Decision} & \textbf{Reason}\\
 \midrule
 \endhead
-\field{employee_private.salary} & Restricted & AES-256, key held by the HR client & No business role may read it at all, and it must stay unreadable even to the administrator. Only a key the server never stores achieves that.\\
-Login passwords & Restricted & SCRAM-SHA-256 verifier (one-way) & Nothing ever needs to recover them, so hashing is stronger than encryption: there is no key to steal.\\
-\field{customer.email}, \field{customer.phone} & Confidential (personal) & AES-256 under the \field{contact} key, plus a blind index on the address & Direct contact channels: a leaked table is a ready-made phishing list and a GDPR breach. Staff still need to read and find them, so the key stays on the server.\\
-\field{supplier_product.cost_price} & Confidential (business) & AES-256 under the \field{cost} key & Reveals our margins and supplier conditions. Inventory staff need it daily, so again a server-side key.\\
-Everything, on the network & --- & TLS 1.2 or 1.3 & Passwords, queries and result rows crossed the network in clear in the baseline installation.\\
-\field{customer.first_name}, \field{last_name} & Confidential (personal) & \textbf{Not} column-encrypted & Staff search and sort customers by name, which a randomised ciphertext cannot do. A name on its own neither contacts nor impersonates anybody; row-level security already limits who sees which names, and volume encryption covers the stolen-disk case.\\
-\field{sales_order.ship_*} & Confidential (personal) & \textbf{Not} column-encrypted & Every order query and \field{checkout} would need the key, so every sales session would hold it: a compromised sales login would still read the addresses. The only gain would be against a stolen volume, which volume encryption already covers, and the cost would be an encrypted column in the busiest table of the schema.\\
-Supplier contacts, staff directory, stock, promotions & Internal & \textbf{Not} column-encrypted & Already limited to one role by \secref{sec:ac}, and not usable on their own against a person or against the company.\\
-Catalogue, prices, shops & Public & No & Shown to every customer anyway.\\
+\field{employee_private.salary} & AES-256, key held by HR & Restricted. No business role may read it, and nor may the administrator.\\
+Login passwords & SCRAM-SHA-256 (one-way) & Passwords do not need to be recovered.\\
+\field{customer.email}, \field{customer.phone} & AES-256, \field{contact} key, plus a blind index & Confidential personal data. A leaked table is a phishing list and a GDPR breach. Staff must still read and find them, so the key stays on the server.\\
+\field{supplier_product.cost_price} & AES-256, \field{cost} key & Protect company margins and supplier agreements.\\
+All data in transit & TLS 1.2 or 1.3 & Prevent network eavesdropping.\\
 \bottomrule
 \end{longtable}
 }
 
-Encrypting a column is a real loss, which is why the last four rows matter as much as the first four. An encrypted column cannot carry a \field{CHECK} constraint, cannot be sorted or range-scanned, cannot be searched with \field{LIKE}, costs storage and CPU, and adds a key that somebody has to rotate and back up. We paid that price four times, where the data is worth it.
+Customer names are not encrypted because employees need to search and sort customers by name. Also, shipping addresses are not encrypted because they are frequently used during order processing, and encryption would introduce additional complexity.
 
-\subsection{The logical design is unchanged}
-The relational model of Part~1 (Figure~2) still describes this database exactly, down to the column names. Encryption is a decision about \emph{how an attribute is stored}, not about which attributes exist: no entity, relationship, key or cardinality changed, every attribute of the design is still present under its own name, and the uniqueness of a customer's e-mail address is still enforced --- by a constraint on the blind index rather than on the address, because a randomised ciphertext differs on every write and a unique index on it would enforce nothing. What changes is the type: \field{text} and \field{numeric} become \field{bytea}, and the \field{CHECK} constraints that those columns carried move into the functions that produce the ciphertext, since a constraint cannot inspect it. Figure~\ref{fig:cryptoschema} and Table~\ref{tab:cryptomap} give the mapping from the design to the physical columns.
+Stock quantities, promotions and supplier contacts rely primarily on access control. Finally, public information, such as product names and selling prices, does not require confidentiality.
+
+Volume encryption is placed as a deployment requirement, and it is an additional security layer to protect data that is not individually encrypted. It encrypts the entire storage volume, including database files and transaction logs, protecting the information if the physical disk is stolen or accessed while locked.
+
+However, volume encryption is not directly implemented in our project, as it operates at the operating system or infrastructure level rather than within PostgreSQL. In a production environment, technologies such as LUKS on Linux could be used to provide this protection.
+
+\subsubsection{Effect on the logical design}
+In this project, no entity, relationship, key or cardinality changes after encryption. However, it is important to note that encryption changes how an attribute is stored. The type is changed from \field{text} or \field{numeric} to \field{bytea}, which is a PostgreSQL data type used to store binary data.
+
+Additionally, CHECK constraints can no longer validate encrypted values directly. These validation rules are therefore moved into the functions that encrypt the data.
 
 \begin{figure}[htbp]
 \centering
@@ -52,60 +63,16 @@ The relational model of Part~1 (Figure~2) still describes this database exactly,
 \caption{The three relations encryption touches, as designed and as stored.}\label{fig:cryptoschema}
 \end{figure}
 
-{\small
-\begin{longtable}{@{}L{0.26\textwidth}L{0.33\textwidth}L{0.33\textwidth}@{}}
-\caption{Design attribute to stored representation.}\label{tab:cryptomap}\\
-\toprule
-\textbf{Attribute in the design} & \textbf{Stored as} & \textbf{Read through}\\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Attribute in the design} & \textbf{Stored as} & \textbf{Read through}\\
-\midrule
-\endhead
-\field{customer.email} (unique) & same column, \field{bytea} \newline + \field{email_index} (unique) & view \field{customer_contact}; lookups with \field{email_index()}\\
-\field{customer.phone} & same column, \field{bytea} & view \field{customer_contact}\\
-\field{supplier_product.cost_price} & same column, \field{bytea} & view \field{supplier_offer}\\
-\field{employee_private.salary} & same column, \field{bytea} & \field{payroll_report(key)}\\
-\bottomrule
-\end{longtable}
-}
+Changing a column's data type to bytea does not automatically encrypt its contents. Since the original column names are preserved, existing SQL statements could still store unencrypted values in these columns. PostgreSQL accepts \field{UPDATE customer SET email = 'a@example.test'} against a \field{bytea} column and stores the address in clear, so the column would look encrypted while filling with plaintext.
 
-Keeping the names has one consequence that had to be handled. A statement written for the old schema stays syntactically valid: PostgreSQL accepts \field{UPDATE customer SET email = 'a@example.test'} against a \field{bytea} column and stores the address as raw bytes, so the column would look encrypted while quietly filling with plaintext. The remedy is to remove every write path that could do it. The column grants of \secref{sec:ac} are withdrawn in the same migration,
-\begin{lstlisting}
-REVOKE UPDATE (email, phone) ON customer FROM customer_role;
-\end{lstlisting}
-so the only way to change contact details is \field{update_my_contact}, which produces the ciphertext itself, and the only way to write a cost price is \field{encrypt_cost}. No business role holds \field{INSERT} or \field{UPDATE} on any encrypted column, and \field{tests/encryption.py} asserts exactly that for every role. The administrator could still write plaintext into those columns by hand, as they could drop the table; that is not a boundary encryption can defend.
+To prevent this, direct write permissions on encrypted columns are removed. Customers must now use the update\_my\_contact function to modify their contact details, while supplier cost prices are written through the encrypt\_cost function. These functions ensure that values are validated and encrypted before being stored.
 
-\subsection{What each layer actually defends against}
-It is easy to claim too much for encryption. Table~\ref{tab:cryptothreat} states, for the threats of \secref{sec:threats}, which layer helps and which does not.
+No business role has direct INSERT or UPDATE permissions on encrypted columns. Automated tests verify this restriction for every business role.
 
-{\small
-\begin{longtable}{@{}L{0.3\textwidth}L{0.28\textwidth}L{0.34\textwidth}@{}}
-\caption{Threats and the layer that answers them.}\label{tab:cryptothreat}\\
-\toprule
-\textbf{Threat} & \textbf{Answered by} & \textbf{Result}\\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Threat} & \textbf{Answered by} & \textbf{Result}\\
-\midrule
-\endhead
-Someone reads the traffic on the shop network & TLS & Passwords, queries and rows are unreadable; \field{hostssl} is the only TCP rule, so an unencrypted client is refused rather than silently downgraded.\\
-A copy of the data volume, a base backup or a \field{pg_dump} & Column encryption & Contacts, cost prices and salaries are ciphertext; the master key is not in the copy and the payroll key is nowhere on the server.\\
-A stolen laptop or disk with the whole cluster on it & Volume encryption (outside PostgreSQL) \emph{and} column encryption & The first protects everything, the second still protects the four sensitive columns if the disk was mounted when it was taken.\\
-A curious or compromised administrator & Client-held payroll key & Salaries stay unreadable. Everything else is readable to them: a superuser who owns the objects can always reach the server-side keys.\\
-A compromised business login (\field{alice}, \field{sales_north}, \dots) & Access control, \emph{not} encryption & They read exactly what their role and the policies allow, decrypted. Encryption only ensures they cannot decrypt another class of data: inventory staff cannot decrypt contacts, customers cannot decrypt cost prices.\\
-Tampering with the stored bytes & OpenPGP integrity check, data checksums & A modified ciphertext is refused, not decrypted into a different value.\\
-A backup archive that also contains the keys & Nothing & This is the mistake that makes all of the above worthless; see \secref{sec:keys}.\\
-\bottomrule
-\end{longtable}
-}
+\subsection{Layer 1: encryption in transit}\label{sec:transit}
+The original database configuration allowed unencrypted TCP connections. Although password authentication was protected, the information exchanged between the client and the database could be read by someone monitoring the network.
 
-\subsection{Encryption in transit}
-The baseline installation of Section~2 accepted plain TCP connections: \field{initdb} does not enable TLS, and the image ships no certificate, so the SCRAM exchange was protected against replay but every row we fetched crossed the network in clear.
-
-The image now generates a server certificate at build time, the server starts with TLS enabled, and \field{pg_hba.conf} contains exactly one TCP rule:
+To prevent this, our project enables TLS (Transport Layer Security) and generates a server certificate when building the Docker image. The pg\_hba.conf configuration is modified as follows:
 
 \begin{lstlisting}
 # TYPE      DATABASE  USER  ADDRESS  METHOD
@@ -113,7 +80,9 @@ local       all       all            trust
 hostssl     all       all   all      scram-sha-256
 \end{lstlisting}
 
-There is no \field{host} line, so a client that offers no TLS matches no rule at all and is refused before authentication:
+The hostssl rule only allows encrypted network connections. Since there is no standard host rule, clients attempting to connect without TLS are automatically rejected before authentication.
+
+For example, attempting to connect with sslmode=disable produces the following error:
 
 \begin{lstlisting}
 $ PGSSLMODE=disable psql -h 127.0.0.1 -p 55432 -U alice -d neumatishop
@@ -121,171 +90,172 @@ FATAL: no pg_hba.conf entry for host "127.0.0.1", user "alice",
        database "neumatishop", no encryption
 \end{lstlisting}
 
-The server is started with \field{ssl=on} and \field{ssl_min_protocol_version=TLSv1.2}; our sessions negotiate TLS~1.3 with AES-256-GCM, which every connected client can confirm for itself:
+The server requires at least TLS 1.2, while our tested connections use TLS 1.3 with AES-256-GCM encryption. This can be verified using PostgreSQL's pg\_stat\_ssl view.
 
-\begin{lstlisting}
-SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
---  t | TLSv1.3 | TLS_AES_256_GCM_SHA384
-\end{lstlisting}
+Local Unix socket connections continue to use trust authentication because they are not accessible over the network and require access to the database container.
 
-The Unix socket inside the container keeps \field{trust}, as in \secref{sec:ac}: it is not reachable from the network, and container access is already equivalent to administrative access.
+One limitation is that our server certificate is self-signed. Using sslmode=require encrypts the communication but does not reliably verify the server's identity. In a production environment, a trusted certificate and sslmode=verify-full should be used to prevent server impersonation.
 
-\textbf{Limitation.} Our certificate is self-signed, so a client using \field{sslmode=require} encrypts the channel but does not check \emph{whom} it is talking to: an attacker who can redirect the connection could still present their own certificate. A deployment outside coursework mounts a certificate signed by a CA the clients already trust and connects with \field{sslmode=verify-full}, which is a configuration change and not a change to the database.
+\subsection{Layer 2: column encryption with a server-side key}\label{sec:serverkey}
+This layer protects customer emails, phone numbers and supplier cost prices. Since employees regularly access this information, the encryption keys must be available to the database server. This allows authorized users to access decrypted information without managing the keys themselves. However, a database administrator can also obtain these keys, which is why employee salaries are protected separately.
 
-\subsection{Encryption at rest, and what PostgreSQL does not offer}
-The free edition of PostgreSQL has no transparent data encryption: there is no setting that encrypts the data files of the whole cluster, as Oracle TDE or SQL Server do. Two options remain, and they protect against different things.
+PostgreSQL does not provide built-in Transparent Data Encryption (TDE) in its community edition. Instead, two complementary mechanisms can be used.
 
-\textbf{Below the database.} The volume that holds \field{schema_data} should sit on an encrypted file system --- LUKS or dm-crypt on Linux, BitLocker or FileVault on a developer machine, provider disk encryption in a cloud. That protects every byte, including the tables we chose not to encrypt, but only while the disk is not mounted: once the cluster is running, every process on the host reads plaintext files, and a \field{pg_dump} is plaintext too. It is also outside the database's control, which is why we document it as a deployment requirement rather than implementing it in the repository.
+The first one is volume encryption, which as stated above, is recommended as a deployment requirement but is not directly implemented in our project.
 
-\textbf{Inside the database.} Column encryption travels with the data: the ciphertext is what is written to the heap, to the WAL, to a dump, to a replica and to a backup. The plaintext of an encrypted column exists only in the server's memory while a statement runs. That is the protection we implemented, and it is what makes the sensitive columns safe in a backup that was never encrypted at all.
+Column encryption encrypts individual sensitive attributes before they are stored. The encrypted values remain protected in database files, transaction logs, raw table exports, replicas and backups, provided that the encryption keys are not exposed. This is the mechanism implemented in our project.
 
-We also enable data checksums (\field{--data-checksums}, the default in PostgreSQL~18), so corruption or clumsy modification of the files is detected on read. A checksum is not a message authentication code --- an attacker who rewrites a page can recompute it --- but the OpenPGP integrity check on our encrypted columns is one, and it is the reason a tampered value is refused instead of silently decrypting into something else.
+PostgreSQL 18 also enables data checksums by default, allowing accidental storage corruption to be detected. Additionally, the OpenPGP integrity check detects modifications to encrypted values and rejects corrupted ciphertext during decryption.
 
-One consequence of migrating an existing instance: dropping a plaintext column does not erase the bytes already written. Our migration runs inside the initialisation transaction and is followed by \field{VACUUM (FULL, ANALYZE)} on the three affected tables (\field{006_rewrite.sh}), which rewrites their files. A migration of a database that has been running must additionally discard the WAL segments and the backups taken before that point, which still contain the plaintext.
+Since the original seed data was stored in plaintext, converting the columns does not immediately remove all previous plaintext row versions. The migration therefore executes VACUUM (FULL, ANALYZE) on the three affected tables to rewrite their files. In a production migration, earlier backups and WAL files containing plaintext must also be managed securely.
 
-\subsection{Column encryption and the key hierarchy}
-The encryption itself uses \field{pgcrypto}~1.3, installed into its own schema \field{vault}. No business role has \field{USAGE} on that schema, and the default \field{EXECUTE} for \field{PUBLIC} is revoked on everything in it, so the primitives are unreachable except through the wrappers we define.
+\subsubsection{The key hierarchy}\label{sec:keyarch}
+Encryption is implemented using the pgcrypto 1.3 extension, installed in a private schema called vault. Business roles cannot directly access this schema or its cryptographic functions. Instead, they use dedicated wrapper functions.
 
-Values are encrypted with \field{pgp_sym_encrypt} using AES-256 in the OpenPGP message format. We chose that over the raw \field{encrypt()} function for three reasons: every value gets a fresh random session key, so encrypting the same address twice gives different bytes; the key derivation is salted and iterated; and the message carries an integrity check. Compression is switched off on purpose, because compressing before encrypting makes the length of the ciphertext depend on the \emph{content} of the plaintext.
-
-\begin{lstlisting}
-SELECT vault.seal_contact('same@example.test')
-     = vault.seal_contact('same@example.test');   -- f: never the same twice
-\end{lstlisting}
-
-\textbf{Envelope encryption.} Keys are organised in two levels, which is what makes rotation practical:
+Sensitive values are encrypted using pgp\_sym\_encrypt with AES-256 in the OpenPGP format. This provides several advantages over the basic encrypt() function:
 
 \begin{itemize}
-\item The \textbf{master key} is a 256-bit random value in a file that Docker mounts at \field{/run/secrets/master_key}. It is deliberately \emph{not} in the data volume, so a copy of the volume, a base backup or a dump does not contain it. Its path is fixed inside the reading function rather than taken from a session setting, for the same reason the identity functions of \secref{sec:ac} use \field{session_user}: a session setting is chosen by the client.
-\item Three \textbf{data keys} --- \field{contact}, \field{cost} and \field{index} --- are generated at initialisation and stored in \field{vault.data_key}, each wrapped with the master key. One key per purpose means a role that may decrypt cost prices cannot decrypt customer contacts with the same wrapper.
+\item Randomized encryption produces different ciphertexts for identical plaintext values.
+\item Salted and iterated key derivation makes key-guessing attacks more difficult.
+\item An integrity check detects modifications to encrypted values.
 \end{itemize}
 
-Business roles never see any of this. They call \field{SECURITY DEFINER} wrappers in the \field{neumatishop} schema, granted exactly to the roles that may already read the plaintext, and read two views.
+Compression is disabled to reduce information leakage through compression-related changes in ciphertext length.
 
-A wrapper that simply took a \field{bytea} and returned its plaintext would be a decryption oracle: a caller who obtained ciphertext from somewhere else --- a stolen dump is exactly the case the column encryption exists for --- could feed it back and have the server decrypt it under a legitimate login. Each wrapper therefore identifies the row it is being asked about, and decrypts only a value that this row actually holds, for a caller entitled to that row under the rules of \secref{sec:ac}:
+The project uses a two-level key hierarchy, known as envelope encryption.
 
-\begin{lstlisting}
--- Bob's ciphertext, handed to the function by Alice
-SELECT neumatishop.decrypt_contact(2, '\xc30d04...'::bytea);
--- ERROR:  Not allowed to read that contact detail
-\end{lstlisting}
+\begin{itemize}
+\item \textbf{Master key:} A randomly generated 256-bit secret stored at /run/secrets/master\_key, outside the database volume. Its purpose is to encrypt the other keys. The file path is fixed to prevent users from redirecting the privileged function to other server files.
+\item \textbf{Data keys:} Three separate keys (contact, cost and index) are generated during initialization and stored in vault.data\_key, encrypted using the master key. The contact key encrypts customer contact details, the cost key encrypts supplier prices, and the index key generates email blind indexes.
+\end{itemize}
 
-The policies still decide which rows a view returns; this is a second check, on the value itself. The views pass the identifying columns:
+Using separate keys improves security and simplifies key rotation. Changing the master key only requires re-encrypting the three stored keys rather than all sensitive information.
+
+Recovering a data key requires additional cryptographic calculations. To improve performance, the key is retrieved using a scalar subquery (SELECT vault.dek('contact')). This allows PostgreSQL to retrieve the key once per optimized query rather than once per row.
+
+\subsubsection{How roles read and write the columns}\label{sec:cryptoaccess}
+Business roles cannot directly access the vault. Instead, they use SECURITY DEFINER wrapper functions in the neumatishop schema. These functions are granted only to roles authorized to access the corresponding information.
+
+Views such as customer\_contact allow authorized users to read decrypted information without manually calling the encryption functions.
 
 \begin{lstlisting}
 CREATE VIEW customer_contact WITH (security_invoker = true) AS
 SELECT customer_id, first_name, last_name,
-       decrypt_contact(email) AS email,
-       decrypt_contact(phone) AS phone
+       decrypt_contact(customer_id, email) AS email,
+       decrypt_contact(customer_id, phone) AS phone
 FROM customer;
 GRANT SELECT ON customer_contact TO customer_role, sales_role;
 \end{lstlisting}
 
-\field{security_invoker} is essential rather than decorative. A normal view reads its tables with the privileges of the view \emph{owner}, and our owner is the administrator, who is exempt from row-level security: without that option every customer would read every customer's address through the view. With it, the policies of Table~\ref{tab:policies} apply to the caller, so Alice sees one row and the Central sales login sees the customers of shop~1.
+Two details carry the design.
 
-Writes go the same way round. Customers do not hold an \field{UPDATE} privilege on \field{email}; they call \field{update_my_contact}, which derives the row from the login, validates the address and produces the ciphertext inside the database, so nobody can store a value of their own choosing. Inventory staff write cost prices through \field{encrypt_cost}, which also carries the rule the \field{CHECK} constraint used to enforce --- a constraint cannot inspect ciphertext, so the value rule moves into the function that produces it.
+The security\_invoker = true option ensures that the underlying table permissions and Row-Level Security policies are evaluated using the caller's privileges rather than those of the administrator who owns the view.
 
-\subsection{Searching data we cannot read: the blind index}
-Encrypting \field{customer.email} broke two things that the plaintext column did for us: the \field{UNIQUE} constraint that stops two accounts sharing an address, and the lookup a sales employee does when a customer calls. Randomised ciphertext can do neither, because the same address never produces the same bytes.
+The decryption functions also verify that the caller is authorized to access the requested information. For example, decrypt\_contact receives both the customer ID and the encrypted value. Before decrypting, it checks that the value belongs to the specified customer and that the caller has permission to access that customer.
 
-We solve both with a \textbf{blind index}: a second column holding a keyed hash of the normalised value,
+This prevents the function from becoming a decryption oracle, where users could submit ciphertext belonging to other customers and obtain unauthorized information.
+
+Three additional security measures are applied:
+
+\begin{enumerate}
+\item SECURITY DEFINER functions execute with the permissions of their owner. Since the administrator bypasses RLS, each function explicitly checks the caller's authorization.
+\item Users must have EXECUTE permission on the decryption functions, even when accessing them through a view.
+\item The functions define a fixed search\_path to ensure that trusted database objects are used.
+\end{enumerate}
+
+Write operations follow the same approach. Customers must use update\_my\_contact to modify their contact details. The function identifies the customer through current\_customer\_id(), validates the new information and encrypts it before storage. This prevents customers from modifying other customers' details or bypassing encryption.
+
+\subsubsection{Searching encrypted data: the blind index}\label{sec:blindindex}
+Encrypting \field{customer.email} removed two things the plaintext column gave us: the unique constraint stopping two accounts sharing an address, and the lookup a salesperson performs when a customer calls. Randomised ciphertext supports neither.
+
+To solve this problem, the project introduces a blind index. This is an additional column containing an HMAC-SHA256 value calculated from the normalized email using a separate secret index key. A blind index restores both: a second column holding a keyed hash of the normalised value,
 \[
 \field{email_index} = \mathrm{HMAC\mbox{-}SHA256}\bigl(\mathrm{lower}(\mathrm{trim}(\textit{email})),\ k_{\text{index}}\bigr),
 \]
-with its own key and a \field{UNIQUE} constraint on it. It is deterministic, so equality still works:
+with its own key and a unique constraint. It is deterministic, so equality still works:
 
 \begin{lstlisting}
 SELECT customer_id FROM customer
 WHERE email_index = neumatishop.email_index('alice@example.test');
 \end{lstlisting}
 
-A trigger derives the index from the ciphertext actually stored, on every insert and every update of \field{email}, so the two columns cannot drift apart whoever writes the row. Normalising to lower case also makes uniqueness case-insensitive, which the plaintext column was not.
+A trigger automatically recalculates the blind index whenever an email is inserted or updated, ensuring that the encrypted email and its index remain synchronized. Converting emails to lowercase also makes uniqueness case-insensitive.
 
-What it costs is honest to state. A deterministic value leaks equality: an observer with the table can see that two customers share an address, which the \field{UNIQUE} constraint announced anyway, and somebody who can run queries can test a guessed address and learn whether it exists --- the same oracle the old unique constraint gave. It cannot be reversed without $k_{\text{index}}$, and row-level security still decides which rows come back. The function that computes an index is that oracle in miniature, so it is granted to sales staff, who look customers up, and not to customers, who have one record and reach it through the view.
+However, blind indexes introduce some limitations. Identical normalized values produce identical indexes, revealing equality. Users who can calculate indexes can also test specific email addresses. For this reason, the index function is granted only to the sales role, which requires email searches.
 
-For the same reason a refused address change answers \field{That e-mail address cannot be used} rather than letting the uniqueness error through: the database's own message names the address and the constraint, and so confirms that an account holds it. What it cannot do is ranges, prefixes or sorting: \field{ORDER BY email} is gone, and staff sort customers by name instead.
+When an email address cannot be used, the update function returns a generic error to reduce unnecessary information disclosure.
 
-\subsection{Salaries: a key the server never holds}
-Everything above protects data from people who are not the administrator. Salaries are the one field where that is not enough: our administrator owns every object, is exempt from row-level security, and can read any key the server can read. The only way to keep payroll from that account is to keep the key off the server.
+Finally, blind indexes only support exact equality searches. Partial searches, range comparisons and alphabetical ordering are not supported directly on encrypted values.
 
-So salaries are encrypted with a key held by the HR client. There is no row for it in \field{vault.data_key} and no file for the server to read, and the sample data arrives already encrypted --- the ciphertext in \field{005_encryption.sql} was produced outside the database, so the server has never seen that key even during initialisation. Reading the payroll needs two independent things: the \field{payroll_role} membership, and the key.
+\subsection{Layer 3: column encryption with a client-held key}\label{sec:payroll}
+Unlike customer contacts and supplier cost prices, employee salaries require stronger protection against database administrators. Since the administrator can access server-managed encryption keys, the payroll key is instead stored on the HR client.
+
+The payroll key is not stored in vault.data\_key or in a file accessible to PostgreSQL. Reading salaries requires both membership of payroll\_role and the correct encryption key, which must be supplied when calling the payroll functions.
 
 \begin{lstlisting}
-$ ./scripts/payroll.sh report            -- reads .secrets/payroll_key locally
- employee_id |   employee    | shop_id | salary
--------------+---------------+---------+---------
-           1 | Clara Example |       1 | 3500.00
+SELECT * FROM neumatishop.payroll_report('correct-key');
+-- Returns decrypted salaries
 
 SELECT * FROM neumatishop.payroll_report('wrong-key');
 -- ERROR: Wrong payroll key, or the stored value is not intact
 \end{lstlisting}
 
-\field{set_salary} first checks that the \emph{current} value decrypts with the key it was given, so a wrong key cannot quietly overwrite readable payroll data with ciphertext nobody can open. The administrator, meanwhile, sees what Table~\ref{tab:cryptothreat} promises:
+Before updating a salary, set\_salary verifies that the supplied key can decrypt the existing value. This prevents an incorrect key from making payroll information unreadable.
+
+The payroll\_role, assigned to the demo login hr, receives access to the encrypted salary column and permission to execute the three payroll functions.
+
+\textbf{To address the risk of exposing the payroll key to PostgreSQL,} the client sends the key as a bind parameter:
 
 \begin{lstlisting}
-SELECT employee_id, left(encode(salary, 'hex'), 24) FROM employee_private;
---  1 | c30d0409030ac9942777f171
+SELECT neumatishop.set_salary($1, $2, $3);
 \end{lstlisting}
 
-This adds one row to the access matrix of \secref{sec:ac}: \field{payroll_role} (demo login \field{hr}) holds \field{SELECT} and \field{UPDATE (salary)} on \field{employee_private} --- that is, access to the ciphertext --- plus \field{EXECUTE} on the three payroll functions. It holds nothing on customers, orders or stock, and no other role gained anything.
+The actual parameter values are transmitted separately, and parameter logging is disabled through log\_parameter\_max\_length and log\_parameter\_max\_length\_on\_error.
 
-\textbf{Getting the key there safely.} A key the client sends with every call has three ways of escaping before it is ever used, and \field{log_statement = none} answers none of them. PostgreSQL logs any statement that \emph{fails}, through \field{log_min_error_statement}, which defaults to \field{error}; a mistyped salary was therefore enough to write the key into the server log:
+The key is also read through standard input instead of being passed as a command-line argument, preventing its exposure through process listings. Numeric arguments are validated before being inserted into SQL to prevent SQL injection.
 
-\begin{lstlisting}
-STATEMENT:  SELECT neumatishop.set_salary(3, -1, 'payroll-demo-key-2026')
-\end{lstlisting}
+Although the payroll key is stored on the HR client, encryption and decryption still occur inside PostgreSQL. The key is therefore temporarily available in server memory during payroll operations.
 
-The client now sends the key as a bind parameter instead of pasting it into the statement, so the same failure logs \field{SELECT neumatishop.set\_salary(\$1, \$2, \$3)}; \field{log_parameter_max_length} and \field{log_parameter_max_length_on_error} are both zero, so the parameter is not logged either. The key is read on standard input rather than passed as a command-line argument, where \field{ps} would show it to every user of the machine. And the two arguments the script does interpolate are checked to be a whole number and an amount, because an unchecked argument would run as the \field{hr} login.
+This protects salaries against attackers who obtain database files or backups without the key. However, a malicious administrator controlling the live server could obtain the key while HR is using it.
 
-\textbf{Limitation.} While the statement runs, the key is in the server's memory. A superuser who is actively attacking at that moment --- raising the logging level, attaching a debugger --- can still capture it. The design protects payroll against anyone who reads the stored data, backups included, not against an administrator who is watching HR work. PostgreSQL does at least hide the query text of other sessions from non-superusers.
+Stronger protection would require end-to-end encryption, where encryption and decryption occur entirely on the HR client and the database receives only ciphertext.
 
-\subsection{Key management}\label{sec:keys}
-Every key, where it lives and how it changes is listed in Table~\ref{tab:keys}. Rotation is where the two-level hierarchy earns its place: replacing the master key rewraps three rows and touches no data at all.
+\subsection{Rotation, cost and testing}\label{sec:keys}
+Key rotation consists of replacing an existing key with a new one. The two-level key hierarchy simplifies master key rotation because only the three stored keys need to be re-encrypted, rather than all sensitive information.
+
+Rotating an individual data key requires re-encrypting the information it protects. Rotating the index key requires recalculating the blind indexes.
 
 {\small
-\begin{longtable}{@{}L{0.17\textwidth}L{0.2\textwidth}L{0.24\textwidth}L{0.31\textwidth}@{}}
-\caption{Keys, where they live and how they are rotated.}\label{tab:keys}\\
+\begin{longtable}{@{}L{0.15\textwidth}L{0.23\textwidth}L{0.54\textwidth}@{}}
+\caption{Keys and rotation.}\label{tab:keys}\\
 \toprule
-\textbf{Key} & \textbf{Protects} & \textbf{Stored} & \textbf{Rotation}\\
+\textbf{Key} & \textbf{Stored} & \textbf{Rotation}\\
 \midrule
 \endfirsthead
 \toprule
-\textbf{Key} & \textbf{Protects} & \textbf{Stored} & \textbf{Rotation}\\
+\textbf{Key} & \textbf{Stored} & \textbf{Rotation}\\
 \midrule
 \endhead
-Master & The three data keys & File mounted from outside the volume; generated by \field{setup.sh} & Replace the file, then \field{vault.rewrap_data_keys(old)}: 3 rows rewrapped, no column rewritten\\
-\field{contact} & Customer e-mail and telephone & Wrapped in \field{vault.data_key} & \field{vault.rotate_data_key('contact')} re-encrypts 62 rows in one transaction\\
-\field{cost} & Supplier cost prices & Wrapped in \field{vault.data_key} & \field{vault.rotate_data_key('cost')}, 71 rows\\
-\field{index} & The e-mail blind index & Wrapped in \field{vault.data_key} & \field{vault.rotate_data_key('index')} rebuilds every index value through the trigger\\
-Payroll & Salaries & \textbf{Only} on the HR client & \field{rotate_payroll_key(old, new)}: HR supplies both keys, 17 rows re-encrypted in one transaction\\
-Admin password, demo logins & Connections & Docker secret; SCRAM verifiers in \field{pg_authid} & \field{ALTER ROLE ... PASSWORD}\\
+Master & File outside the database volume & vault.rewrap\_data\_keys(old) re-encrypts the three stored keys.\\
+Contact & Encrypted in vault.data\_key & vault.rotate\_data\_key('contact') re-encrypts contact details for 62 customers.\\
+Cost & Encrypted in vault.data\_key & vault.rotate\_data\_key('cost') re-encrypts 71 cost prices.\\
+Index & Encrypted in vault.data\_key & vault.rotate\_data\_key('index') recalculates the blind indexes.\\
+Payroll & HR client & rotate\_payroll\_key(old, new) re-encrypts 17 salaries.\\
 \bottomrule
 \end{longtable}
 }
 
-Two rules follow from the table and matter more than the mechanism. First, the master key must be backed up --- separately from the data, because a backup archive that contains both is exactly as safe as no encryption at all --- and losing it loses the encrypted columns for good. Second, the demo values in this repository (\field{payroll-demo-key-2026} and the generated local files) are demonstration material in the same sense as the \field{alice123} passwords of \secref{sec:ac}: a real deployment generates them in a key-management service and never writes them next to the code. These are the two points where our design hands over to the backup strategy of Section~7.
+Database rotation operations are performed within transactions, ensuring that an error does not leave information partially re-encrypted.
 
-\subsection{What it costs}
-Measured on the sample instance (62 customers, 71 supplier offers, 17 salaries):
+Encryption keys must be backed up securely and separately from the database. Losing a key may make the corresponding encrypted information permanently unreadable, while storing keys and database backups together reduces the protection provided by encryption.
 
-\begin{itemize}
-\item \textbf{Storage.} An address of about 24 characters becomes roughly 90 bytes of ciphertext, a cost price 71, a salary 73, and the blind index adds a further 32 bytes per customer. For this data volume that is irrelevant; for a column with millions of rows it would not be.
-\item \textbf{CPU.} Reading the 62 contacts through \field{customer_contact} takes about 1.5\,ms against 0.2\,ms for the plaintext column, and the 71 cost prices about 0.5\,ms. The first version of the wrappers was 30 times slower, because the data key was unwrapped once \emph{per row}; the key is now unwrapped once per query, in a scalar subquery that the planner evaluates as an initialisation plan. That detail matters more than the choice of cipher.
-\item \textbf{Function.} The \field{CHECK} constraints on \field{salary} and \field{cost_price} are gone and now live in the sealing functions; ordering, ranges and \field{LIKE} on the encrypted columns are gone and have no replacement beyond the blind index.
-\end{itemize}
+The demonstration keys and passwords used in this project must be replaced before production use. A Key Management Service (KMS) is recommended for securely managing these secrets.
 
-\subsection{Residual risks}
-\begin{itemize}
-\item The certificate is self-signed, so TLS protects against listening but not against a well-placed impostor until a CA-signed certificate is mounted.
-\item A compromised business login still reads, decrypted, whatever its role and the policies allow. Encryption narrows what each role can decrypt; it does not replace \secref{sec:ac}.
-\item The administrator can read everything except salaries, and can read those too if they attack while HR is working.
-\item The blind index leaks equality of addresses, by construction, and a role that may compute one can test a guessed address against the rows it is allowed to see.
-\item A refused address change still tells the caller that the address is unavailable, even though it no longer says why. Removing that signal entirely would mean accepting the change and reporting success, which would be a lie to the customer.
-\item The master key is readable by the server process, so an attacker with code execution on the running container reaches it. Protecting against that needs a key-management service that releases keys to a verified process, which is out of scope here.
-\item Our demo keys and passwords are in the repository and must be replaced before any real use.
-\end{itemize}
+\paragraph{Cost.}\label{sec:cryptocost}
+On the sample instance (62 customers, 71 offers, 17 salaries): an address of about 24 characters becomes about 90 bytes, a cost price 71 and a salary 73, with 32 further bytes per customer for the blind index. Reading the 62 contacts through the view takes about 1.5\,ms against 0.2\,ms for the former plaintext column, and the 71 cost prices about 0.5\,ms. The \field{CHECK} constraints on \field{salary} and \field{cost_price} are gone and live in the sealing functions; ordering, ranges and \field{LIKE} on encrypted columns have no replacement beyond the blind index.
 
-\subsection{How it is checked}
-\field{tests/encryption.py} runs 187 assertions against a fresh instance, over TLS, as the real logins, rolling back every write. It is part of \field{make test-fresh}. It checks, in order: that every login negotiates TLS~1.2 or~1.3 and that an unencrypted connection is refused for all of them, including the administrator; that no plaintext is left in the migrated columns and that each of them is stored as \field{bytea} with no write privilege left on it; that encryption is randomised and the blind index deterministic; that each role decrypts its own class of data and nothing else, that a wrapper refuses ciphertext belonging to a row the caller may not see, and that nobody but the administrator can reach schema \field{vault}; that contact changes go through the function, keep the blind index in step, and are refused without naming an address that is already taken; that the payroll reads only with the right key, that a wrong key neither reads nor overwrites, and that no other role reaches it; that a single flipped byte in any of the three encrypted columns is refused instead of decrypted; and that every key rotation leaves the data readable while changing the stored bytes.
+\paragraph{Testing.}\label{sec:cryptotest}
+The tests/encryption.py suite, included in make test-fresh, performs 187 assertions against a fresh database instance using TLS and actual business logins. It verifies that unencrypted connections are rejected, sensitive columns contain encrypted bytea values, and business roles cannot directly modify encrypted columns or access the vault. It also checks encryption randomization, blind index determinism, decryption permissions, secure contact updates, payroll key validation, ciphertext integrity and successful key rotation. Additional static tests in tests/test\_repository.py verify safe key transmission, input validation and wrapper authorization. The existing access control tests remain applicable, demonstrating that encryption preserves the original security model.
 
-The other suites were updated for the new columns and still pass unchanged otherwise, which is the useful part: the access-control results of Section~\ref{sec:ac} are the same with the data encrypted.
+\subsection{Limitations}\label{sec:cryptolimits}
+Although the implementation improves data confidentiality, several limitations remain. The self-signed certificate encrypts network traffic but does not verify the server's identity with the current client configuration, requiring a trusted certificate and sslmode=verify-full in production. Compromised business accounts can still decrypt information within their permissions, while administrators can access server-managed keys and potentially obtain the payroll key during HR operations. End-to-end encryption would provide stronger salary protection by performing encryption and decryption entirely on the HR client. Blind indexes reveal email equality and allow authorized users to test specific addresses, while rejected email updates still indicate address unavailability. Additionally, an attacker controlling the database server could obtain the master key, a risk that external key management could reduce but not eliminate. Finally, all demonstration keys and passwords must be replaced before production deployment.
