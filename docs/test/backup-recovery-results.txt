@@ -1,0 +1,99 @@
+NEUMATISHOP – BACKUP AND RECOVERY TEST RESULTS
+
+Date: 2026-11-30
+
+1. BACKUP ARCHIVES VERIFIED
+
+Daily backup:
+
+File: backups/daily/neumatishop_20261130_115251.tar.gz.gpg
+
+Decryption: successful
+
+Archive contents: database.dump, globals.sql, MANIFEST.txt, SHA256SUMS
+
+SHA-256 checksum verification: successful
+
+Full backup:
+
+File: backups/full/neumatishop_20261130_115637.tar.gz.gpg
+
+Decryption: successful
+
+Archive contents include database.dump, globals.sql, manifest, checksums, environment configuration, required secrets and project files.
+
+SHA-256 checksum verification: successful
+
+Backup passphrase was not included in the archive.
+
+2. FULL RECOVERY TEST
+
+Recovery environment:
+
+Separate Docker Compose project: neumatishop-fullcheck
+
+PostgreSQL version: 18.7
+
+Recovery database container: neumatishop-fullcheck-db-1
+
+Host port: 55435
+
+Recovery procedure:
+
+Decrypted the full backup archive.
+
+Verified archive checksums.
+
+Inspected the PostgreSQL dump using pg_restore.
+
+Restored the database and PostgreSQL global objects in the isolated recovery environment.
+
+Verified database objects, schemas, extensions and representative data.
+
+3. RECOVERY VERIFICATION RESULTS
+
+PostgreSQL dump:
+
+Format: custom
+
+TOC entries: 225
+
+PostgreSQL version: 18.7
+
+Dump inspection: successful
+
+Database objects:
+
+PostgreSQL roles and global privileges: restored
+
+neumatishop schema: present
+
+vault schema: present
+
+pgcrypto extension: version 1.4
+
+Data verification:
+
+Customers: 62
+
+Products: 26
+
+Sales orders: 75
+
+Encryption verification:
+
+71 non-null encrypted cost records were present.
+
+A representative encrypted cost value was successfully decrypted using the recovered master key.
+
+4. FINAL RESULT
+
+The daily backup archive was successfully decrypted and its checksums were verified.
+
+The full backup archive was successfully decrypted, verified and restored in an isolated PostgreSQL 18.7 environment.
+
+Database structure, selected data counts, PostgreSQL roles, extension availability and a representative encryption/decryption operation were successfully verified.
+
+Overall result: SUCCESS
+
+The recovery test was performed in an isolated environment. The original project database was not replaced or modified by this test.

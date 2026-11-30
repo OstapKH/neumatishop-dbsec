@@ -21,3 +21,5 @@ build/
 /report/*.pdf
 
 /diagrams/*.pdf
+
+/backups/
