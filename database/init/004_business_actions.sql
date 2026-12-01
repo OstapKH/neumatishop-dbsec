@@ -113,7 +113,9 @@ BEGIN
         RAISE EXCEPTION 'Order not found';
     END IF;
 
-    IF NOT ((v_old = 'NEW' AND p_status = 'PROCESSING') OR
+    -- a NULL status would make the whole condition NULL and skip the error
+    IF p_status IS NULL OR
+       NOT ((v_old = 'NEW' AND p_status = 'PROCESSING') OR
             (v_old = 'PROCESSING' AND p_status = 'SHIPPED') OR
             (v_old = 'SHIPPED' AND p_status = 'COMPLETED')) THEN
         RAISE EXCEPTION 'Invalid order transition';

@@ -77,12 +77,21 @@ GRANT UPDATE (first_name, last_name, email, phone) ON customer TO customer_role;
 
 GRANT SELECT ON stock, supplier, supplier_product TO inventory_role;
 GRANT UPDATE (quantity) ON stock TO inventory_role;
-GRANT INSERT, UPDATE ON supplier, supplier_product TO inventory_role;
+-- Column grants leave out the keys: an existing offer cannot be moved to another
+-- supplier or product, and without INSERT on the identity column nobody can
+-- choose an ID with OVERRIDING SYSTEM VALUE.
+GRANT INSERT (name, email, phone), UPDATE (name, email, phone) ON supplier TO inventory_role;
+GRANT INSERT (supplier_id, product_id, cost_price), UPDATE (cost_price)
+    ON supplier_product TO inventory_role;
 GRANT USAGE, SELECT ON SEQUENCE supplier_supplier_id_seq TO inventory_role;
 
 GRANT SELECT ON employee, sales_order, order_line TO shop_manager;
 GRANT UPDATE (price) ON product TO higher_manager_role;
-GRANT SELECT, INSERT, UPDATE ON promotion TO higher_manager_role;
+-- Same rule: a promotion keeps its ID and its product once created.
+GRANT SELECT,
+    INSERT (product_id, description, starts_on, ends_on, discount_percent),
+    UPDATE (description, starts_on, ends_on, discount_percent)
+    ON promotion TO higher_manager_role;
 GRANT USAGE, SELECT ON SEQUENCE promotion_promotion_id_seq TO higher_manager_role;
 
 ALTER TABLE product ENABLE ROW LEVEL SECURITY;

@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 USERS = ['alice','bob','sales_central','sales_north','inventory','manager','higher_manager']
+USERS += ['hr']  # payroll: not a business role, but part of the matrix
 TABLES = ['customer','shop','employee','employee_private','product','stock','sales_order','order_line','supplier','supplier_product','promotion']
 SELECT = {
  'alice': {'customer','shop','product','sales_order','order_line'},
@@ -13,8 +14,8 @@ SELECT = {
  'inventory': {'shop','product','stock','supplier','supplier_product'},
  'manager': {'shop','employee','product','sales_order','order_line'},
  'higher_manager': {'shop','employee','product','sales_order','order_line','promotion'},
+ 'hr': {'employee_private'},
 }
-INSERT = {'inventory': {'supplier','supplier_product'}, 'higher_manager': {'promotion'}}
 errors = []
 count = 0
 
@@ -63,7 +64,8 @@ for user in USERS:
     for table in TABLES:
         for operation in ('SELECT','INSERT','DELETE','TRUNCATE'):
             exprs.append(f"has_table_privilege(current_user, 'neumatishop.{table}', '{operation}')")
-            allowed = (operation == 'SELECT' and table in SELECT[user]) or (operation == 'INSERT' and table in INSERT.get(user,set()))
+            # INSERT is never granted on a whole table, only on columns (below)
+            allowed = operation == 'SELECT' and table in SELECT[user]
             labels.append((table,operation,'t' if allowed else 'f'))
     p = run(user, 'SELECT ' + ','.join(exprs))
     if p.returncode:
@@ -80,12 +82,17 @@ for user in USERS:
 UPDATE_COLUMNS = {
  'alice': {('customer', c) for c in ('first_name','last_name')},
  'bob': {('customer', c) for c in ('first_name','last_name')},
- 'inventory': {('stock','quantity')} | {('supplier',c) for c in ('supplier_id','name','email','phone')} | {('supplier_product',c) for c in ('supplier_id','product_id','cost_price')},
- 'higher_manager': {('product','price')} | {('promotion',c) for c in ('promotion_id','product_id','description','starts_on','ends_on','discount_percent')},
+ 'inventory': {('stock','quantity')} | {('supplier',c) for c in ('name','email','phone')} | {('supplier_product','cost_price')},
+ 'higher_manager': {('product','price')} | {('promotion',c) for c in ('description','starts_on','ends_on','discount_percent')},
+}
+INSERT_COLUMNS = {
+ 'inventory': {('supplier',c) for c in ('name','email','phone')} | {('supplier_product',c) for c in ('supplier_id','product_id','cost_price')},
+ 'higher_manager': {('promotion',c) for c in ('product_id','description','starts_on','ends_on','discount_percent')},
 }
 for user in USERS:
     p = run(user, """SELECT c.relname, a.attname,
-        has_column_privilege(current_user, c.oid, a.attnum, 'UPDATE')
+        has_column_privilege(current_user, c.oid, a.attnum, 'UPDATE'),
+        has_column_privilege(current_user, c.oid, a.attnum, 'INSERT')
         FROM pg_catalog.pg_attribute a
         JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -95,9 +102,10 @@ for user in USERS:
         errors.append(f'{user}: column matrix failed: {p.stderr.strip()}')
         continue
     for line in p.stdout.splitlines():
-        table, column, actual = line.split('|')
-        expected = 't' if (table,column) in UPDATE_COLUMNS.get(user,set()) else 'f'
-        check(f'{user}: UPDATE {table}.{column}', actual, expected)
+        table, column, *actual = line.split('|')
+        for operation, columns, got in zip(('UPDATE','INSERT'), (UPDATE_COLUMNS,INSERT_COLUMNS), actual):
+            expected = 't' if (table,column) in columns.get(user,set()) else 'f'
+            check(f'{user}: {operation} {table}.{column}', got, expected)
 
 # rows each login actually sees, compared with what admin computes
 def ids(table, col, where='true'):
@@ -130,7 +138,12 @@ for user, (customers,orders,lines) in visible.items():
         if expected is not None:
             query(user, f"SELECT coalesce(string_agg({col}::text, ',' ORDER BY {col}), '') FROM neumatishop.{table}", expected, f'visible {table} rows')
 for user in USERS:
-    denied(user, 'SELECT * FROM neumatishop.employee_private', 'salary read denied')
+    if user == 'hr':
+        # payroll reads the rows, but the column holds ciphertext (see encryption.py)
+        query(user, 'SELECT count(*) = count(salary) FROM neumatishop.employee_private', 't', 'reads salary ciphertext')
+        denied(user, 'UPDATE neumatishop.employee_private SET salary = salary', 'direct salary update denied')
+    else:
+        denied(user, 'SELECT * FROM neumatishop.employee_private', 'salary read denied')
     denied(user, 'TRUNCATE neumatishop.sales_order', 'truncate denied')
     denied(user, 'CREATE ROLE injected_role', 'role creation denied')
     denied(user, 'SET ROLE shop_manager', 'cannot assume group role')

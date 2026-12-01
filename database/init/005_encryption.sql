@@ -242,7 +242,7 @@ ALTER TABLE supplier_product
 COMMENT ON COLUMN supplier_product.cost_price IS 'AES-256 ciphertext under data key "cost" (was numeric until Section 6).';
 
 -- Inventory staff keep their INSERT and UPDATE rights on supplier_product
--- (Section 4), so nothing in the privileges stops them from writing arbitrary
+-- (Section 5), so nothing in the privileges stops them from writing arbitrary
 -- bytes, or a plaintext price, into cost_price. That would skip the rules in
 -- seal_cost and leave a value that breaks every read of supplier_offer. The
 -- trigger accepts only ciphertext that decrypts under the current cost key to
@@ -326,12 +326,12 @@ COMMENT ON COLUMN employee_private.salary IS
 -- ---------------------------------------------------------------------------
 -- Wrappers in schema neumatishop, so no business role needs any privilege in
 -- schema vault. Each is granted to the roles that already see the plaintext
--- under the access-control rules of Section 4.
+-- under the access-control rules of Section 5.
 -- A decryption wrapper that takes any bytea is an oracle: a caller who obtains
 -- ciphertext elsewhere, from a stolen dump for instance, could feed it back and
 -- have the server decrypt it. These wrappers therefore decrypt only a value
 -- that the named row actually holds, and only for a caller entitled to that row
--- under the rules of Section 4. The row-level policies still filter what the
+-- under the rules of Section 5. The row-level policies still filter what the
 -- views return; this is the second check, on the value itself.
 CREATE FUNCTION decrypt_contact(p_customer bigint, p_value bytea) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -384,7 +384,7 @@ LANGUAGE sql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, neumatishop
 AS $$ SELECT vault.seal_cost(p_value) $$;
 
--- security_invoker: the policies of Section 4 and the privileges of the caller
+-- security_invoker: the policies of Section 5 and the privileges of the caller
 -- are applied to the underlying table, not those of the view owner. Without it
 -- the view would run as the owner, who is exempt from row-level security, and
 -- every customer would read every row.

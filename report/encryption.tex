@@ -3,9 +3,9 @@
 \section{Encryption}\label{sec:crypto}
 
 \subsection{Why encryption is needed}
-Access control (Section~\ref{sec:ac}) limits what a connected session may ask for. It does nothing against someone who never connects: an attacker who copies the data volume, takes a backup, reads a \field{pg_dump} or listens on the network. It also cannot restrain our own administrator, who owns every object and is exempt from row-level security.
+Access control (\secref{sec:ac}) limits what a connected session may ask for. It does nothing against someone who never connects: an attacker who copies the data volume, takes a backup, reads a \field{pg_dump} or listens on the network. It also cannot restrain our own administrator, who owns every object and is exempt from row-level security.
 
-Three mechanisms answer those cases, shown together in Figure~\ref{fig:crypto}:
+Three mechanisms answer those cases, shown together in \figref{fig:crypto}:
 
 \begin{enumerate}
 \item TLS for every network connection;
@@ -20,7 +20,7 @@ Three mechanisms answer those cases, shown together in Figure~\ref{fig:crypto}:
 \end{figure}
 
 \subsection{Which parts are encrypted}\label{sec:whatenc}
-Encrypting a column has a price, measured in Section~6.6: \field{CHECK} constraints cannot be evaluated, ordering and ranges are lost, storage and processing grow, and another key must be managed. We therefore applied encryption into strategically chosen columns.
+Encrypting a column has a price, measured in \secref{sec:keys}: \field{CHECK} constraints cannot be evaluated, ordering and ranges are lost, storage and processing grow, and another key must be managed. We therefore applied encryption into strategically chosen columns.
 
 The encryption choices were made based on the data classification. \textbf{Restricted and Confidential data is encrypted in its column; Internal and Public data relies on access control and on encryption of the whole volume}.
 
