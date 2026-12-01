@@ -56,9 +56,9 @@ services:
     restart: unless-stopped
 secrets:
   db_password:
-    file: ./.secrets/db_password
+    file: ${SECRETS_DIR:-.secrets}/db_password
   master_key:
-    file: ./.secrets/master_key
+    file: ${SECRETS_DIR:-.secrets}/master_key
 volumes:
   # Separate from the older Part 2 prototype's pgdata volume.
   schema_data:

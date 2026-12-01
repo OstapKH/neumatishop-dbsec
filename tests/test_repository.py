@@ -31,8 +31,8 @@ class LoginListsAgree(unittest.TestCase):
         self.assertEqual(re.findall(r'- (\S+)', service), ['db_password', 'master_key'])
         top = compose.split('\nsecrets:\n', 1)[1].split('\nvolumes:', 1)[0]
         self.assertEqual(re.findall(r'^  (\w+):$', top, re.M), ['db_password', 'master_key'])
-        self.assertIn('file: ./.secrets/db_password', top)
-        self.assertIn('file: ./.secrets/master_key', top)
+        self.assertIn('file: ${SECRETS_DIR:-.secrets}/db_password', top)
+        self.assertIn('file: ${SECRETS_DIR:-.secrets}/master_key', top)
         self.assertNotIn('payroll_key', re.sub(r'(?m)^\s*#.*$', '', compose))
 
     def test_security_sql_creates_each_login_with_distinct_password(self):
@@ -73,8 +73,20 @@ class SecretsHandling(unittest.TestCase):
             self.assertNotRegex(read(path), r"PASSWORD\s+'", path)
 
     def test_env_example_has_no_secrets(self):
-        keys = [line.split('=', 1)[0] for line in read('.env.example').splitlines() if line.strip()]
-        self.assertEqual(keys, ['POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PORT'])
+        keys = [
+            line.split('=', 1)[0]
+            for line in read('.env.example').splitlines()
+            if line.strip() and not line.lstrip().startswith('#') and '=' in line
+        ]
+        self.assertEqual(keys, [
+            'POSTGRES_DB',
+            'POSTGRES_USER',
+            'POSTGRES_PORT',
+            'TEST_POSTGRES_PORT',
+            'RECOVERY_POSTGRES_PORT',
+            'SECRETS_DIR',
+            'BACKUP_DIR',
+        ])
 
 
 class ComposeHardening(unittest.TestCase):
@@ -264,6 +276,7 @@ class SetupScript(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         (self.tmp / 'scripts').mkdir()
         shutil.copy(ROOT / 'scripts/setup.sh', self.tmp / 'scripts/setup.sh')
+        shutil.copy(ROOT / 'scripts/common.sh', self.tmp / 'scripts/common.sh')
         shutil.copy(ROOT / '.env.example', self.tmp / '.env.example')
 
     def tearDown(self):

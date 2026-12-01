@@ -1,14 +1,12 @@
 # NeumatiShop Database Security
 
-Database Security project for the University of Luxembourg, academic year
-2026–2027. The scenario is a tyre retailer operating several shops.
+Database Security project for the University of Luxembourg, academic year 2026–2027. The scenario is a tyre retailer operating several shops.
 
-Part 1 covers the scenario and PostgreSQL selection, the conceptual Chen
-model, the logical relational design, and the actors with their actions.
-Part 2 covers the baseline installation review, design and threats, access
-control, the database setup, and encryption. A local PostgreSQL container
-provides the schema, fictional sample records, row-level security and column
-encryption described in the reports.
+Part 1 covers the scenario and PostgreSQL selection, the conceptual Chen model, the logical relational design, and the actors with their actions.
+
+Part 2 covers the baseline installation review, security design and threats, access control, database setup, encryption, testing, backup and recovery.
+
+A local PostgreSQL container provides the schema, fictional sample records, row-level security and encryption described in the reports.
 
 ## Local database
 
@@ -19,10 +17,7 @@ make up
 make psql
 ```
 
-`make up` creates `.env`, a random local password in `.secrets/db_password` and
-the encryption keys in `.secrets/` when needed, then builds and starts
-PostgreSQL 18. Both local configuration
-files are ignored by Git. The connection defaults are:
+`make up` creates `.env`, a random local password in `.secrets/db_password` and the encryption keys in `.secrets/` when needed, then builds and starts PostgreSQL 18. Both local configuration files are ignored by Git. The connection defaults are:
 
 - Host: `127.0.0.1`
 - Port: `55432` (change `POSTGRES_PORT` in `.env` if needed)
@@ -40,31 +35,25 @@ SELECT * FROM sales_order;
 SELECT * FROM order_line;
 ```
 
-`database/init/001_schema.sql` defines the tables, types, primary and foreign
-keys, uniqueness and basic value checks. `002_seed.sql` inserts fictional data.
-`005_encryption.sql` then encrypts the sensitive columns; see
-[Encryption](#encryption) for what that changes.
-The bootstrap account is an administrative account. Business-role permissions
-and row security are described below. Customers place orders through a controlled
-checkout function, which requires at least one line and reserves stock atomically.
-This rule is enforced through that function; privileged direct writes can bypass it.
+`database/init/001_schema.sql` defines the tables, types, primary and foreign keys, uniqueness and basic value checks. `002_seed.sql` inserts fictional data. `005_encryption.sql` then encrypts the sensitive columns; see [Encryption](#encryption) for what that changes.
 
-Initialization runs only when the data volume is empty. Rebuilding the image
-does not apply SQL changes to an existing volume. This setup uses `schema_data`,
-a separate volume from the earlier prototype, so its old operation-protection
-triggers are not carried over. PostgreSQL 18 stores its version-specific data
-under the mounted `/var/lib/postgresql` directory.
+The bootstrap account is an administrative account. Business-role permissions and row security are described below. Customers place orders through a controlled checkout function, which requires at least one line and reserves stock atomically. This rule is enforced through that function; privileged direct writes can bypass it.
+
+Initialization runs only when the data volume is empty. Rebuilding the image does not apply SQL changes to an existing volume. This setup uses `schema_data`, a separate volume from the earlier prototype, so its old operation-protection triggers are not carried over. PostgreSQL 18 stores its version-specific data under the mounted `/var/lib/postgresql` directory.
 
 ```sh
 make down   # Stop containers and keep database data.
 make logs   # Follow database logs while the container is running.
 ```
 
-## Report
+## Project documentation
 
-Upload `report/` to Overleaf and select `main.tex` (Part 1) or `part2.tex`
-(Part 2: installation review, threats, access control and encryption), or
-compile both locally:
+The `report/` directory contains the project documentation:
+
+- `main.tex`: Part 1 – scenario, DBMS selection and initial database design.
+- `part2.tex`: Part 2 – installation and configuration analysis, security design and threats, access control, database setup and encryption.
+
+Upload `report/` to Overleaf and select `main.tex` or `part2.tex`, or compile the reports locally:
 
 ```sh
 make report
@@ -83,17 +72,13 @@ There is one drawing source for each diagram in `report/diagrams/`:
 - `relational.tex`: eleven tables, keys and relationship cardinalities.
 - `actors.tex`: four actors with representative actions on database objects.
 
-The report and standalone diagrams use these exact same TikZ files.
-The files in `diagrams/` are thin compilation wrappers, not separate drawings.
+The report and standalone diagrams use these exact same TikZ files. The files in `diagrams/` are thin compilation wrappers, not separate drawings.
 
 ```sh
 make diagrams
 ```
 
-Cropped PDF exports are written to `build/diagrams/`. Matching SVG exports are
-also generated if Poppler's `pdftocairo` is available. See
-[the diagram guide](diagrams/README.md). To change a diagram, edit its source
-in `report/diagrams/` and rebuild the report and diagrams.
+Cropped PDF exports are written to `build/diagrams/`. Matching SVG exports are also generated if Poppler's `pdftocairo` is available. See [the diagram guide](diagrams/README.md). To change a diagram, edit its source in `report/diagrams/` and rebuild the report and diagrams.
 
 See [the code-reading guide](docs/CODE_GUIDE.md) for a mind map and a walkthrough.
 
@@ -101,29 +86,19 @@ See [the code-reading guide](docs/CODE_GUIDE.md) for a mind map and a walkthroug
 
 - `database/`: Dockerfile, `pg_hba.conf` and ordered SQL initialization files.
 - `compose.yaml`: local PostgreSQL service and persistent data volume.
-- `report/`: LaTeX report, cover, blank team rows, logos and shared TikZ drawings.
+- `report/`: LaTeX reports, cover, blank team rows, logos and shared TikZ drawings.
 - `diagrams/`: standalone wrappers that import the shared drawings.
-- `scripts/`: local compilation and personal-account publication helpers.
+- `scripts/`: database setup, payroll, backup scheduling, backup and recovery helpers.
 - `tests/`: offline and database security test suites.
 - `.github/workflows/validate.yml`: document compilation and database test checks.
 
-`make clean` removes generated files under `build/`. The university and Cyberus
-logos are retained for this coursework report; no rights to those marks are
-implied. Original lecture materials are not redistributed.
+`make clean` removes generated files under `build/`. The university and Cyberus logos are retained for this coursework report; no rights to those marks are implied. Original lecture materials are not redistributed.
 
-## Initial access-control demonstration
+## Access control
 
-A fresh initialization creates individual fictional PostgreSQL logins and
-non-login group roles. `higher_manager_role` inherits `shop_manager`; it also has
-company-wide permission to change prices and promotions.
+A fresh initialization creates individual fictional PostgreSQL logins and non-login group roles. `higher_manager_role` inherits `shop_manager`; it also has company-wide permission to change prices and promotions.
 
-Customer access is per login. `customer.login_role` links a PostgreSQL login to
-one customer record, and `neumatishop.current_customer_id()` resolves it from
-`session_user`. Row-level security policies let a customer read and update only
-their own `customer` row and read only their own `sales_order` and `order_line`
-rows. An update aimed at another customer matches no rows. The mapping column is
-not in the customer `UPDATE` grant, so a customer cannot re-link their login. A
-customer login without a linked record sees no customer or order rows.
+Customer access is per login. `customer.login_role` links a PostgreSQL login to one customer record, and `neumatishop.current_customer_id()` resolves it from `session_user`. Row-level security policies let a customer read and update only their own `customer` row and read only their own `sales_order` and `order_line` rows. An update aimed at another customer matches no rows. The mapping column is not in the customer `UPDATE` grant, so a customer cannot re-link their login. A customer login without a linked record sees no customer or order rows.
 
 Staff access is per shop. `employee.login_role` links each staff login to one
 employee, whose shop `neumatishop.current_shop_id()` returns. Sales staff read
@@ -140,8 +115,7 @@ rights (see Hardening); the administrator is a superuser and is not subject to R
 customer's address through `update_my_contact` gets a uniqueness error, which
 reveals that the address exists.
 
-The individual login passwords are defined in `database/init/003_roles.sql`
-(and `hr` in `005_encryption.sql`):
+The individual login passwords are defined in `database/init/003_roles.sql` (and `hr` in `005_encryption.sql`):
 
 | Login | Password |
 | --- | --- |
@@ -154,9 +128,7 @@ The individual login passwords are defined in `database/init/003_roles.sql`
 | `higher_manager` | `higher_manager123` |
 | `hr` | `hr123` |
 
-The administrator has a separate local password in `.secrets/db_password`. The
-user passwords are deliberately simple and stored in the repository, so they
-must be replaced before any real deployment. For example, connect as Alice:
+The administrator has a separate local password in `.secrets/db_password`. The user passwords are deliberately simple and stored in the repository, so they must be replaced before any real deployment. For example, connect as Alice:
 
 ```sh
 psql -h 127.0.0.1 -p 55432 -U alice -d neumatishop
@@ -164,40 +136,25 @@ psql -h 127.0.0.1 -p 55432 -U alice -d neumatishop
 
 Enter `alice123` when prompted. Change the port if needed.
 
-Run `./tests/access.sh` from the repository root after starting a **fresh**
-instance. It connects as the fictional users and checks representative access
-boundaries. Run `python3 tests/access_matrix.py` for the broader table and
-column privilege matrix, row-visibility checks, and rolled-back write attempts.
-The tests use the current Compose project and expect fresh sample data. They
-check the implemented access design; they cannot prove every possible attack.
+Run `./tests/access.sh` from the repository root after starting a **fresh** instance. It connects as the fictional users and checks representative access boundaries. Run `python3 tests/access_matrix.py` for the broader table and column privilege matrix, row-visibility checks, and rolled-back write attempts.
 
-Further suites in `tests/`:
+The tests use the current Compose project and expect fresh sample data. They check the implemented access design; they cannot prove every possible attack.
 
-- `test_repository.py`: offline checks (no Docker) that login lists agree
-  across files, secrets are ignored, the port binds to loopback, and
-  `setup.sh` creates the private administrator secret idempotently.
-- `security_catalog.py`: role attributes and memberships, SCRAM-only TCP
-  authentication, ownership, RLS switches, the exact policy set, the
-  business functions and PUBLIC/default privileges.
-- `schema_integrity.py`: every key, check and not-null constraint, plus
-  seed-data rules such as each order having a line.
-- `encryption.py`: TLS enforcement, what is actually stored in the encrypted
-  columns, which role may decrypt which class of data, the blind index, the
-  payroll key, tamper detection and every key rotation.
-- `rls_scenarios.py`: policies on data beyond the seed (inactive products,
-  customer self-access, staff shop isolation, unlinked and re-linked logins), using
-  `SET SESSION AUTHORIZATION` inside rolled-back transactions.
-- `concurrency.py`: coordinated dirty-read, non-repeatable-read, phantom,
-  lost-update and write-skew scenarios, plus concurrent checkout, stock,
-  price and order-status locking and rollback checks.
-- `attack_surface.py`: authentication failures, privilege-escalation attempts,
-  leaky-function and temp-table RLS bypasses, server-file access, and
-  permitted versus forbidden writes.
+## Security test suites
 
-`make test-offline` runs only the offline checks. `make test` runs every suite
-against the current project. `make test-fresh` builds a separate disposable
-project (`neumatishop-dbsec-test`, port 55433), runs everything, then removes
-that project and its volume; your normal instance is not touched.
+The test suites in `tests/` cover the implemented security controls and database behaviour:
+
+- `test_repository.py`: offline checks (no Docker) that login lists agree across files, secrets are ignored, the port binds to loopback, and `setup.sh` creates the private administrator secret idempotently.
+- `security_catalog.py`: role attributes and memberships, SCRAM-only TCP authentication, ownership, RLS switches, the exact policy set, the business functions and PUBLIC/default privileges.
+- `schema_integrity.py`: every key, check and not-null constraint, plus seed-data rules such as each order having a line.
+- `encryption.py`: TLS enforcement, what is actually stored in the encrypted columns, which role may decrypt which class of data, the blind index, the payroll key, tamper detection and every key rotation.
+- `rls_scenarios.py`: policies on data beyond the seed (inactive products, customer self-access, staff shop isolation, unlinked and re-linked logins), using `SET SESSION AUTHORIZATION` inside rolled-back transactions.
+- `concurrency.py`: coordinated dirty-read, non-repeatable-read, phantom, lost-update and write-skew scenarios, plus concurrent checkout, stock, price and order-status locking and rollback checks.
+- `attack_surface.py`: authentication failures, privilege-escalation attempts, leaky-function and temp-table RLS bypasses, server-file access, and permitted versus forbidden writes.
+- `business_actions.py`: business operations such as checkout, order cancellation and order-status transitions.
+
+`make test-offline` runs only the offline checks. `make test` runs every suite against the current project. `make test-fresh` builds a separate disposable project (`neumatishop-dbsec-test`, port 55433), runs everything, then removes that project and its volume; your normal instance is not touched.
+
 ## Hardening
 
 `database/init/007_hardening.sql` runs last and applies three changes:
@@ -226,11 +183,9 @@ the group role.
 
 ## Encryption
 
-Three things are encrypted, for three different reasons. The details and the
-justification are in Section 6 of `report/part2.tex`.
+Three things are encrypted, for three different reasons. The details and the justification are in Section 6 of `report/part2.tex`.
 
-**In transit.** The image builds a server certificate and `database/pg_hba.conf`
-has a single TCP rule, `hostssl`, so an unencrypted connection is refused:
+**In transit.** The image builds a server certificate and `database/pg_hba.conf` has a single TCP rule, `hostssl`, so an unencrypted connection is refused:
 
 ```sh
 PGSSLMODE=disable psql -h 127.0.0.1 -p 55432 -U alice -d neumatishop
@@ -243,16 +198,7 @@ Any connected session can check what it got:
 SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
 ```
 
-**Columns with a server-side key.** `customer.email`, `customer.phone` and
-`supplier_product.cost_price` keep their names but change type from text or
-numeric to `bytea`: they now hold AES-256 ciphertext. Because an old statement
-such as `UPDATE customer SET email = 'a@example.test'` is still valid SQL
-against a `bytea` column and would store the address in clear, the column
-grants that allowed it are withdrawn; contact details are written only through
-`update_my_contact`. The keys live in the private `vault`
-schema, each wrapped with a master key that Docker mounts from
-`.secrets/master_key`, outside the data volume. Business roles never touch
-`vault`; they read two views and call wrapper functions:
+**Columns with a server-side key.** `customer.email`, `customer.phone` and `supplier_product.cost_price` keep their names but change type from text or numeric to `bytea`: they now hold AES-256 ciphertext. Because an old statement such as `UPDATE customer SET email = 'a@example.test'` is still valid SQL against a `bytea` column and would store the address in clear, the column grants that allowed it are withdrawn; contact details are written only through `update_my_contact`. The keys live in the private `vault` schema, each wrapped with a master key that Docker mounts from `.secrets/master_key`, outside the data volume. Business roles never touch `vault`; they read two views and call wrapper functions:
 
 ```sql
 -- as alice or a sales login
@@ -267,20 +213,12 @@ INSERT INTO neumatishop.supplier_product
 VALUES (1, 24, neumatishop.encrypt_cost(42.50));
 ```
 
-`customer.email_index` is a keyed hash (HMAC-SHA256) of the lower-cased
-address. It keeps e-mail uniqueness and equality lookups working on data the
-server cannot sort, and a trigger derives it from the stored ciphertext, so the
-two columns cannot drift apart. Sorting, ranges and `LIKE` on the encrypted
-columns are no longer possible.
+`customer.email_index` is a keyed hash (HMAC-SHA256) of the lower-cased address. It keeps e-mail uniqueness and equality lookups working on data the server cannot sort, and a trigger derives it from the stored ciphertext, so the two columns cannot drift apart. Sorting, ranges and `LIKE` on the encrypted columns are no longer possible.
 
-**Salaries, with a key the server never holds.** `employee_private.salary`
-is encrypted with the payroll key in `.secrets/payroll_key`, which is *not*
-mounted into the container. The administrator sees ciphertext only. The `hr`
-login (password `hr123`, member of `payroll_role`) may read that ciphertext and
-call the payroll functions, but still needs the key:
+**Salaries, with a key the server never holds.** `employee_private.salary` is encrypted with the payroll key in `.secrets/payroll_key`, which is **not** mounted into the container. The administrator sees ciphertext only. The `hr` login (password `hr123`, member of `payroll_role`) may read that ciphertext and call the payroll functions, but still needs the key:
 
 ```sh
-./scripts/payroll.sh report            # reads .secrets/payroll_key locally
+./scripts/payroll.sh report       # reads .secrets/payroll_key locally
 ./scripts/payroll.sh set 3 3450.00
 ```
 
@@ -289,38 +227,20 @@ SELECT * FROM neumatishop.payroll_report('wrong-key');
 -- ERROR: Wrong payroll key, or the stored value is not intact
 ```
 
-**Keys and rotation.** `scripts/setup.sh` generates `.secrets/master_key`
-(random) and `.secrets/payroll_key` (a fixed demo value, because the sample
-salaries in `005_encryption.sql` were encrypted with it). As administrator:
+**Keys and rotation.** `scripts/setup.sh` generates `.secrets/master_key` (random) and `.secrets/payroll_key` (a fixed demo value, because the sample salaries in `005_encryption.sql` were encrypted with it). As administrator:
 
 ```sql
 SELECT vault.rewrap_data_keys('<previous master key>');  -- after replacing the file
 SELECT vault.rotate_data_key('contact');  -- also 'cost' and 'index'
 ```
 
-HR rotates its own key with
-`SELECT neumatishop.rotate_payroll_key('<old>', '<new>')`.
+HR rotates its own key with `SELECT neumatishop.rotate_payroll_key('<old>', '<new>')`.
 
-All of these values are demonstration material, exactly like the `alice123`
-passwords above, and must be replaced before any real deployment. Losing the
-master key means losing the encrypted columns.
+All of these values are demonstration material, exactly like the `alice123` passwords above, and must be replaced before any real deployment. Losing the master key means losing the encrypted columns.
 
-Customers can place an order using `neumatishop.checkout(shop_id, product_ids,
-quantities, address, city, postal_code, country_code)`. The order belongs to the
-customer linked to the connected login; the caller cannot name another customer.
-Checkout uses current product prices and immediate stock reservation.
-Promotions are not applied automatically. Sales staff can call
-`neumatishop.advance_order(order_id, new_status)` for their shop's orders; an
-order of another shop is reported as not found. Supported
-transitions are NEW → PROCESSING → SHIPPED → COMPLETED. Sales employees
-can call `neumatishop.cancel_order(order_id)` to cancel their shop's unpaid NEW or
-PROCESSING order and restore its stock. Paid, refunded, shipped, completed
-and already-cancelled orders are rejected; payment/refund handling is not
-implemented. Managers can call
-`neumatishop.shop_sales_summary(shop_id)`: a shop manager only for their own
-shop, the higher manager for any shop. It reports non-cancelled
-order count and gross line totals, including unpaid orders; it is not a payment
-or revenue report. Monitoring and backup/recovery are later stages.
+Customers can place an order using `neumatishop.checkout(shop_id, product_ids, quantities, address, city, postal_code, country_code)`. The order belongs to the customer linked to the connected login; the caller cannot name another customer. Checkout uses current product prices and immediate stock reservation.
+
+Promotions are not applied automatically. Sales staff can call `neumatishop.advance_order(order_id, new_status)` for their shop's orders; an order of another shop is reported as not found. Supported transitions are NEW → PROCESSING → SHIPPED → COMPLETED. Sales employees can call `neumatishop.cancel_order(order_id)` to cancel their shop's unpaid NEW or PROCESSING order and restore its stock. Paid, refunded, shipped, completed and already-cancelled orders are rejected; payment/refund handling is not implemented. Managers can call `neumatishop.shop_sales_summary(shop_id)`: a shop manager only for their own shop, the higher manager for any shop. It reports non-cancelled order count and gross line totals, including unpaid orders; it is not a payment or revenue report.
 
 For example, after connecting as `alice`, submit a two-product order:
 
@@ -329,24 +249,78 @@ SELECT neumatishop.checkout(1, ARRAY[1,2]::bigint[], ARRAY[2,1],
     '1 Example Street', 'Luxembourg', '1234', 'LU');
 ```
 
-A sales user can then call
-`SELECT neumatishop.advance_order(<order_id>, 'PROCESSING');`. A manager can
-run `SELECT * FROM neumatishop.shop_sales_summary(1);`.
+A sales user can then call `SELECT neumatishop.advance_order(<order_id>, 'PROCESSING');`. A manager can run `SELECT * FROM neumatishop.shop_sales_summary(1);`.
 
-Run `python3 tests/business_actions.py` and `python3 tests/concurrency.py` only
-against an isolated fresh test instance. It runs concurrent checkout attempts and temporarily commits an order
-before cleanup. Like all fresh-seed tests it expects the original sample data.
+Run `python3 tests/business_actions.py` and `python3 tests/concurrency.py` only against an isolated fresh test instance. It runs concurrent checkout attempts and temporarily commits an order before cleanup. Like all fresh-seed tests it expects the original sample data.
 
-PostgreSQL initialization scripts run only on an empty data volume. An existing
-volume will not receive these changes automatically. Preserve any existing data
-and use a separate fresh Compose project/volume for testing; do not remove an
-existing volume without deciding its data can be discarded.
+PostgreSQL initialization scripts run only on an empty data volume. An existing volume will not receive these changes automatically. Preserve any existing data and use a separate fresh Compose project/volume for testing; do not remove an existing volume without deciding its data can be discarded.
 
-Existing volumes keep their previously configured roles and passwords. Use a
-fresh volume or explicitly migrate the existing roles to use these credentials.
+Existing volumes keep their previously configured roles and passwords. Use a fresh volume or explicitly migrate the existing roles to use these credentials.
 
-On fresh initialization, TCP connections use SCRAM password authentication.
-The image's local Unix-socket authentication remains trusted for container
-administration; Docker/container access must therefore be limited to trusted
-local users. `POSTGRES_INITDB_ARGS` does not change authentication on existing
-volumes, which must be migrated or recreated separately.
+On fresh initialization, TCP connections use SCRAM password authentication. The image's local Unix-socket authentication remains trusted for container administration; Docker/container access must therefore be limited to trusted local users. `POSTGRES_INITDB_ARGS` does not change authentication on existing volumes, which must be migrated or recreated separately.
+
+## Testing, Backup & Recovery
+
+### Testing
+
+The security and integrity test suites were executed successfully.
+
+Test results:
+- 31 Python unit tests passed.
+- 13 shell-based access checks passed.
+- 1,924 Python security assertions/checks passed.
+
+The Python checks cover:
+- Access control matrix: 861 assertions
+- Security catalog: 202 assertions
+- Schema integrity: 66 assertions
+- Row-Level Security scenarios: 54 assertions
+- Encryption: 184 assertions
+- Attack surface: 310 assertions
+- Business actions: 43 checks
+- Cancellation: 29 assertions
+- Concurrency: 175 assertions
+
+All executed test suites completed successfully.
+
+### Backup Strategy
+
+The backup system supports four backup types:
+
+- **Daily:** database dump and PostgreSQL global roles/privileges. Retention: latest 7 backups.
+- **Weekly:** database dump and PostgreSQL global roles/privileges. Retention: latest 4 backups.
+- **Full:** database dump, global roles/privileges, environment configuration, required secrets and project files. Intended for significant system changes.
+- **Manual:** database dump, global roles/privileges, environment configuration and required secrets.
+
+Backups are encrypted using GPG with AES-256. The backup passphrase is stored separately and is not included in the archive.
+
+Daily backups are scheduled at 02:00 and weekly backups on Sundays at 03:00 using Cron. On Windows, the scheduled jobs require WSL and Docker Desktop to be running.
+
+### Backup Integrity and Recovery
+
+Backup archive integrity was checked by decrypting the archives and verifying their SHA-256 checksums.
+
+On 30 November 2026, the latest full backup was successfully restored in an isolated PostgreSQL 18.7 environment.
+
+The recovery verification confirmed:
+- The PostgreSQL dump could be inspected using `pg_restore`.
+- PostgreSQL roles and global privileges were restored.
+- The `neumatishop` and `vault` schemas were present.
+- The `pgcrypto` extension was available.
+- Data counts matched the expected values:
+  - 62 customers
+  - 26 products
+  - 75 sales orders
+- 71 non-null encrypted cost records were present.
+- A representative encrypted cost value was successfully decrypted using the recovered key.
+
+The recovery test was performed separately from the main project database to avoid modifying the original database.
+
+Detailed recovery results are documented in `docs/test/backup-recovery-results.txt`.
+
+### Operational Considerations
+
+- Daily and weekly backups do not include encryption keys or project configuration. A valid full backup is therefore important as a recovery baseline.
+- The GPG backup passphrase must be stored securely and separately from the backup archives.
+- Cron jobs on Windows require WSL and Docker Desktop to be active at the scheduled execution times.
+- Recovery Time Objective (RTO) and Recovery Point Objective (RPO) have not been formally established.
