@@ -228,7 +228,7 @@ login('sales_north', f"SELECT count(*) FROM neumatishop.customer WHERE email_ind
 login('sales_north', f"SELECT count(*) FROM neumatishop.customer WHERE customer_id = {hidden[0]}",
       0, 'and that customer is indeed invisible to it')
 
-# An unmapped login gets nothing, as in Section 4.
+# An unmapped login gets nothing, as in Section 5.
 setup = ("CREATE ROLE enc_unlinked LOGIN; "
          "GRANT customer_role TO enc_unlinked WITH INHERIT TRUE, SET FALSE;")
 p = as_admin(f"""SET search_path = neumatishop, pg_catalog; BEGIN; {setup}

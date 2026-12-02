@@ -1,0 +1,68 @@
+% Database setup: section 5 of the project brief, placed after the installation in our report. Row counts are checked by tests/schema_integrity.py.
+\section{Database setup}\label{sec:setup}
+The database is created and filled automatically. On the first start, with an empty data volume, the PostgreSQL image runs the scripts in \field{database/init/} in the order of their numbers:
+
+\begin{enumerate}
+\item \field{001_schema.sql} creates the eleven tables with their keys and constraints.
+\item \field{002_seed.sql} fills them with sample data.
+\item \field{003_roles.sql} and \field{004_business_actions.sql} add the roles, policies and business functions, and link the demo logins to their records (\secref{sec:ac}).
+\item \field{005_encryption.sql} encrypts the sensitive columns, and \field{006_rewrite.sh} rewrites these tables on disk (\secref{sec:crypto}).
+\item \field{007_hardening.sql} sets the object owner, the connection rights and the limits (\secref{sec:ac}).
+\end{enumerate}
+
+One command, \field{make up}, builds the image and starts the database. If an SQL script fails, its transaction is rolled back and the remaining scripts do not run. The data volume must then be deleted before the next start, because PostgreSQL runs the scripts only on an empty volume.
+
+\subsection{How the data was created}
+For the data, we used fictional records and no real personal information. The e-mail addresses end in \field{example.test}. We created the data in two ways:
+
+\textbf{Written by hand.} A small set of records has known values, so that the demo and the tests can rely on them. It has two customers (Alice and Bob), two shops (Central and North), five employees, two products and three orders. Alice has one order in each shop and Bob has one in North, so both customer and shop isolation can be shown.
+
+\textbf{Generated with SQL.} The rest is generated with \field{generate_series}. Values are calculated from the row number, not chosen at random, so every installation contains the same business data. Only the time of the three hand-written orders differs, because it is the time of the setup. For example, this statement adds 60 customers:
+\begin{lstlisting}
+INSERT INTO customer (first_name, last_name, email, phone)
+SELECT 'Customer', 'Sample ' || lpad(n::text, 3, '0'),
+       'customer' || lpad(n::text, 3, '0') || '@example.test',
+       '+352 000 ' || lpad(n::text, 3, '0')
+FROM generate_series(1, 60) AS n;
+\end{lstlisting}
+Tables that connect two others are filled by combining them. Stock, for example, is created with a \field{CROSS JOIN} of all shops and all products. \field{ON CONFLICT DO NOTHING} keeps the stock values that were written by hand.
+
+\clearpage
+\subsection{What the database contains}
+\tabref{tab:seed} shows the number of rows in each table after the setup.
+
+{\small
+\begin{longtable}{@{}L{0.25\textwidth}L{0.08\textwidth}L{0.59\textwidth}@{}}
+\caption{Sample data after the setup.}\label{tab:seed}\\
+\toprule
+\textbf{Table} & \textbf{Rows} & \textbf{Content}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Table} & \textbf{Rows} & \textbf{Content}\\
+\midrule
+\endhead
+\field{shop} & 6 & Central, North, West, East, South and Airport.\\
+\field{customer} & 62 & Every customer has at least one order. Alice and Bob have a login.\\
+\field{employee} & 17 & At least two per shop. Five have a login.\\
+\field{employee_private} & 17 & One encrypted salary per employee.\\
+\field{product} & 26 & Four brands. One product is inactive, to show that customers cannot see it.\\
+\field{stock} & 156 & Every product in every shop ($6 \times 26$).\\
+\field{supplier} & 5 & Fictional wholesalers.\\
+\field{supplier_product} & 71 & Two to four offers per product, with encrypted cost prices.\\
+\field{promotion} & 13 & Discounts between 5\,\% and 20\,\%.\\
+\field{sales_order} & 75 & 12 to 14 orders per shop, in all five states.\\
+\field{order_line} & 148 & One or two products per order.\\
+\bottomrule
+\end{longtable}
+}
+
+The generated orders are spread over all six shops and all five states, from \field{NEW} to \field{CANCELLED}. The payment status follows the state: shipped and completed orders are paid, cancelled orders are refunded, and the others are unpaid. Each order has a handler, and a foreign key makes sure that the handler works in the shop of the order.
+
+\subsection{Sensitive data}
+E-mails, phone numbers and cost prices are first inserted as normal text and numbers. \field{005_encryption.sql} then encrypts them with the data keys of that installation. Salaries are different, because the server does not have the payroll key. They were encrypted outside the database, and the script replaces the original values with this ready-made ciphertext. \field{006_rewrite.sh} then runs \field{VACUUM FULL}, so that the old plaintext rows do not stay in the table files.
+
+The sample values themselves are still readable in \field{002_seed.sql}, which is in Git. In a real deployment, this data is expected not to be in the GitHub history.
+
+\subsection{Checking the data}
+\field{tests/schema_integrity.py} checks the number of rows in every table and the rules between them: every order has at least one line, every shop stocks every product, the handler of an order works in the shop of that order, and only shipped or completed orders have a tracking number. It also tries to insert invalid data and checks that the constraints reject it. How the access rules restrict this data for each user is shown in \secref{sec:ac}.

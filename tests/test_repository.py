@@ -99,7 +99,10 @@ class ComposeHardening(unittest.TestCase):
         self.assertIn('POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256', read('compose.yaml'))
 
     def test_image_pins_major_version(self):
-        self.assertRegex(read('database/Dockerfile'), r'(?m)^FROM postgres:18[-\w.]*$')
+        # every stage uses the same exact version, pinned by digest
+        bases = re.findall(r'(?m)^FROM (.+)$', read('database/Dockerfile'))
+        self.assertEqual(len(set(bases)), 1, bases)
+        self.assertRegex(bases[0], r'^postgres:18\.\d+-alpine\d+\.\d+@sha256:[0-9a-f]{64}$')
 
     def test_role_sql_in_init_dir(self):
         self.assertTrue((ROOT / 'database/init/003_roles.sql').exists())

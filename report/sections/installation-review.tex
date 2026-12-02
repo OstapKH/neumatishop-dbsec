@@ -1,9 +1,9 @@
 % Section 2.2: review of the default configuration (input from part2.tex).
 % Values measured on an unmodified postgres:18-alpine container; raw output in docs/baseline-defaults.txt.
 \subsection{Review of the default configuration}\label{sec:defaults}
-Out of the box, the image trusts everyone inside the container, logs nothing and encrypts nothing. We measured its defaults on an unmodified container (PostgreSQL~18.7, 25 November 2026) by querying \field{pg_settings}, \field{pg_hba_file_rules}, \field{pg_roles} and \field{pg_database}; the raw output is in \field{docs/baseline-defaults.txt}. Table~\ref{tab:defaults} lists each setting, its effect and what our setup changes.
+Out of the box, the image trusts everyone inside the container, logs nothing and encrypts nothing. We measured its defaults on an unmodified container (PostgreSQL~18.7, 25 November 2026) by querying \field{pg_settings}, \field{pg_hba_file_rules}, \field{pg_roles} and \field{pg_database}; the raw output is in \field{docs/baseline-defaults.txt}. \tabref{tab:defaults} lists each setting, its effect and what our setup changes.
 
-The most important finding is the authentication file. PostgreSQL uses the first matching line~\cite{hba}, so every connection made inside the container matches a \field{trust} line and needs no password. Only connections from outside reach the last, password-protected line:
+PostgreSQL reads the authentication file, \field{pg_hba.conf}, from top to bottom and uses the first line that matches the connection~\cite{hba}. The first lines use \field{trust}, so anyone who connects from inside the container can log in without a password. Only connections from outside the container get to the last line, which asks for a password:
 \begin{lstlisting}[language={}]
  type  |   database    | user_name |  address  |  auth_method
 -------+---------------+-----------+-----------+---------------

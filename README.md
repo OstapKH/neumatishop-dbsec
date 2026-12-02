@@ -8,14 +8,159 @@ Part 2 covers the baseline installation review, security design and threats, acc
 
 A local PostgreSQL container provides the schema, fictional sample records, row-level security and encryption described in the reports.
 
-## Local database
+## How to reproduce our results
 
-Requirements: Docker Desktop with Docker Compose, and OpenSSL.
+All commands are run in a terminal, in the project folder. Nothing has to be configured by hand.
+
+### 1. What you need
+
+- Docker Desktop, or Docker with Docker Compose. It must be running.
+- `make`, `openssl` and Python 3.9 or newer.
+- `gpg`, for step 6 (backup and recovery).
+- On Windows, use WSL2 and unpack the project inside the Linux file system.
+
+Unpack the submitted `.zip` file, or clone the repository, and open the folder that contains `compose.yaml`.
+
+### 2. Run all tests
+
+```sh
+make test-fresh
+```
+
+This builds a separate database on port 55433, runs every test suite and deletes that database again. It takes about two minutes after the image is downloaded.
+
+**Expected:** the last line is `All suites passed.` The output also shows these numbers:
+
+| Suite | Checks |
+| --- | ---: |
+| `test_repository.py` (offline) | 35 |
+| `access.sh` | 13 |
+| `access_matrix.py` | 1474 |
+| `security_catalog.py` | 226 |
+| `schema_integrity.py` | 66 |
+| `rls_scenarios.py` | 54 |
+| `encryption.py` | 192 |
+| `attack_surface.py` | 351 |
+| `business_actions.py` | 44 |
+| `cancellation.py` | 29 |
+| `concurrency.py` | 175 |
+
+### 3. Start the database
 
 ```sh
 make up
+```
+
+The first start creates the passwords and keys in `.secrets/`, builds the image, and fills the database with fictional data.
+
+**Expected:** the last line says that the container is `Healthy`.
+
+### 4. Compare two users
+
+Open two terminals in the project folder. In the first one, log in as Alice:
+
+```sh
+docker compose exec -e PGPASSWORD=alice123 db psql -h 127.0.0.1 -U alice -d neumatishop
+```
+
+In the second one, log in as Bob:
+
+```sh
+docker compose exec -e PGPASSWORD=bob123 db psql -h 127.0.0.1 -U bob -d neumatishop
+```
+
+Run the same statements in both:
+
+```sql
+SELECT order_id FROM sales_order;
+UPDATE customer SET first_name = 'x' WHERE customer_id = 2;
+SELECT * FROM employee_private;
+```
+
+| Statement | Alice | Bob |
+| --- | --- | --- |
+| Orders | 1 and 2 | 3 |
+| Update of customer 2 | `UPDATE 0` (the row is hidden) | `UPDATE 1` (his own record) |
+| Salaries | `permission denied` | `permission denied` |
+
+Leave `psql` with `\q`. The other logins and their passwords are listed under [Access control](#access-control).
+
+### 5. Check the encryption
+
+A connection without TLS is refused:
+
+```sh
+docker compose exec -e PGPASSWORD=alice123 -e PGSSLMODE=disable db psql -h 127.0.0.1 -U alice -d neumatishop
+```
+
+**Expected:** `no pg_hba.conf entry for host ... no encryption`.
+
+Even the administrator sees salaries only as ciphertext. Open `psql` as the administrator:
+
+```sh
 make psql
 ```
+
+```sql
+SELECT employee_id, left(encode(salary, 'hex'), 32) AS salary FROM employee_private LIMIT 3;
+```
+
+**Expected:** three values that start with `c30d04`. After leaving with `\q`, HR can read the salaries with the payroll key:
+
+```sh
+./scripts/payroll.sh report
+```
+
+**Expected:** 17 employees with readable salaries, the first one 3500.00.
+
+### 6. Back up and recover
+
+Create an encrypted backup:
+
+```sh
+sh scripts/backup.sh manual
+```
+
+**Expected:** `Backup completed successfully:` and the name of the new file in `backups/manual/`.
+
+Decrypt the newest backup and check its files:
+
+```sh
+mkdir -m 700 backups/restore
+BACKUP=$(ls -t backups/manual/*.gpg | head -1)
+gpg --batch --pinentry-mode loopback --passphrase-file .secrets/backup_passphrase \
+    --decrypt "$BACKUP" | tar -xzf - -C backups/restore
+(cd backups/restore && shasum -a 256 -c SHA256SUMS)   # or: sha256sum -c SHA256SUMS
+```
+
+**Expected:** every line ends with `OK`.
+
+Start a second, separate database with the keys from the backup, delete its orders, and restore the backup into it. Your first database is not touched. Run these lines in a new terminal, in the project folder, because they set variables:
+
+```sh
+export COMPOSE_PROJECT_NAME=neumatishop-recovery POSTGRES_PORT=55434 SECRETS_DIR=./backups/restore/secrets
+docker compose up --build -d --wait
+docker compose exec -T db psql -U neumatishop_admin -d neumatishop -c "DELETE FROM order_line" -c "DELETE FROM sales_order"
+docker compose exec -T db pg_restore -U neumatishop_admin -d postgres --clean --if-exists --create < backups/restore/database.dump
+docker compose exec -T db psql -U neumatishop_admin -d neumatishop -c "SELECT count(*) FROM sales_order"
+docker compose exec -T -e PGPASSWORD=alice123 db psql -h 127.0.0.1 -U alice -d neumatishop -c "SELECT * FROM customer_contact"
+```
+
+**Expected:** the administrator counts 75 orders again (if you have not added any), and Alice reads her decrypted e-mail `alice@example.test`. Then delete the recovery database and close this terminal:
+
+```sh
+docker compose down -v
+rm -r backups/restore
+```
+
+### 7. Stop
+
+```sh
+make down                # stop and keep the data
+docker compose down -v   # stop and delete all data of this database
+```
+
+### Details of the local database
 
 `make up` creates `.env`, a random local password in `.secrets/db_password` and the encryption keys in `.secrets/` when needed, then builds and starts PostgreSQL 18. Both local configuration files are ignored by Git. The connection defaults are:
 
@@ -26,25 +171,18 @@ make psql
 - Password: the value in `.secrets/db_password`
 - TLS: required for every TCP connection (`sslmode=disable` is refused)
 
-Inside `psql`, explore the eleven tables (the database's default `search_path`
-already points to the `neumatishop` schema):
-
-```sql
-\dt
-SELECT * FROM sales_order;
-SELECT * FROM order_line;
-```
-
 `database/init/001_schema.sql` defines the tables, types, primary and foreign keys, uniqueness and basic value checks. `002_seed.sql` inserts fictional data. `005_encryption.sql` then encrypts the sensitive columns; see [Encryption](#encryption) for what that changes.
 
 The bootstrap account is an administrative account. Business-role permissions and row security are described below. Customers place orders through a controlled checkout function, which requires at least one line and reserves stock atomically. This rule is enforced through that function; privileged direct writes can bypass it.
 
 Initialization runs only when the data volume is empty. Rebuilding the image does not apply SQL changes to an existing volume. This setup uses `schema_data`, a separate volume from the earlier prototype, so its old operation-protection triggers are not carried over. PostgreSQL 18 stores its version-specific data under the mounted `/var/lib/postgresql` directory.
 
-```sh
-make down   # Stop containers and keep database data.
-make logs   # Follow database logs while the container is running.
-```
+### If something does not work
+
+- **`Permission denied` for a script:** run `chmod +x scripts/*.sh tests/*.sh`. Some unzip programs remove this right.
+- **`port is already allocated`:** another program uses the port. Change `POSTGRES_PORT` in `.env` for step 3, or run `TEST_POSTGRES_PORT=55499 make test-fresh` for step 2.
+- **Changes in the SQL files have no effect, or an earlier start failed:** the SQL files run only when the database is empty. Run `docker compose down -v` and then `make up`. This deletes the data.
+- **Something else:** `make logs` shows the messages of the database.
 
 ## Project documentation
 
@@ -61,8 +199,9 @@ make report
 
 Requirements: a TeX distribution with `latexmk`, or Tectonic. Generated PDFs are
 written to `build/report/`. Add team names and student IDs in `report/team.tex`.
-Part 1 contains Sections 1 and 2 followed by its references. Part 2 is numbered
-like the project brief (Sections 2–6). All pages remain portrait.
+Part 1 contains Sections 1 and 2 followed by its references. Part 2 has
+Sections 2–6: installation and analysis, database setup, design and threats,
+access control, and encryption. All pages remain portrait.
 
 ## Diagrams
 
@@ -80,7 +219,7 @@ make diagrams
 
 Cropped PDF exports are written to `build/diagrams/`. Matching SVG exports are also generated if Poppler's `pdftocairo` is available. See [the diagram guide](diagrams/README.md). To change a diagram, edit its source in `report/diagrams/` and rebuild the report and diagrams.
 
-See [the code-reading guide](docs/CODE_GUIDE.md) for a mind map and a walkthrough.
+See [the mind map](docs/CODE_GUIDE.md) to find your way around the code.
 
 ## Files
 
