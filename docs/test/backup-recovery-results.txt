@@ -86,6 +86,61 @@ Encryption verification:
 
 A representative encrypted cost value was successfully decrypted using the recovered master key.
 
+4. TIMED BACKUP AND RECOVERY TEST
+Date: 2026-12-02
+
+Backup used:
+backups/daily/neumatishop_20261202_193947.tar.gz.gpg
+
+Recovery environment:
+- Docker container: neumatishop-rto-db
+- PostgreSQL version: 18 Alpine
+- Host port: 55435
+- Isolated Docker volume: neumatishop_rto_data
+- Original database: not modified
+
+Recovery procedure:
+1. Decrypted the encrypted daily backup using GPG.
+2. Extracted the backup archive.
+3. Verified SHA-256 checksums successfully.
+4. Restored PostgreSQL roles and role memberships.
+5. Created the neumatishop database.
+6. Restored database objects and data using pg_restore.
+7. Verified restored schemas, tables and record counts.
+
+Recovery validation:
+- Schema neumatishop: present
+- Schema vault: present
+- Table vault.data_key: present
+- customer: 62 records
+- product: 26 records
+- sales_order: 75 records
+- Database owners: verified
+
+RTO MEASUREMENT:
+Recovery start: 2026-12-02 19:47:03
+Recovery completed: 2026-12-02 20:02:43
+Measured recovery time: 940 seconds (15 minutes 40 seconds)
+RTO target: 2 hours
+Result: PASS
+
+RPO MEASUREMENT:
+Latest valid backup: 2026-12-02 19:39:47
+Simulated incident time: 2026-12-02 19:47:03
+Recovery point age: 436 seconds (7 minutes 16 seconds)
+RPO target: 24 hours
+Result: PASS
+
+OVERALL RESULT: SUCCESS
+
+The daily backup was successfully decrypted, integrity-checked
+and restored in an isolated PostgreSQL environment.
+
+All tested record counts matched the expected values.
+The original production database remained untouched.
+
+Both RTO and RPO targets were met during this test.
+
 4. FINAL RESULT
 
 The daily backup archive was successfully decrypted and its checksums were verified.
