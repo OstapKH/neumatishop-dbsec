@@ -4,7 +4,7 @@ We identified 17 threats: T1--T7 come from the default configuration reviewed in
 
 Likelihood (L) is Low when an attack needs access to the host, Medium when it needs a valid login or one mistake, and High when ordinary privileges or repository access suffice. Impact (I) is High when Restricted or Confidential data is exposed, money is lost or the instance is compromised.
 
-The two threats rated High on both scales, T8 and T9, are already mitigated by access control (\secref{sec:ac}), which also mitigates T10 and T13 and partly covers four more. Three are planned in the encryption and backup parts, T15 is accepted, and five remain open: T1, T5, T7, T14 and T16. These open threats are the remaining risks we report in the presentation.
+The two threats rated High on both scales, T8 and T9, are mitigated by access control (\secref{sec:ac}), which also mitigates T6, T10 and T13. Encryption (\secref{sec:crypto}) mitigates T3. T2, T4, T7 and T17 are mostly mitigated, by the owner role, column encryption, connection limits and timeouts, and encrypted backups; T11 and T12 only partly. T15 is accepted, and four remain open: T1, T5, T14 and T16. These open threats are the remaining risks we report in the presentation.
 
 {\small
 \begin{longtable}{@{}L{0.05\textwidth}L{0.37\textwidth}L{0.1\textwidth}L{0.025\textwidth}L{0.025\textwidth}L{0.3\textwidth}@{}}
@@ -18,13 +18,13 @@ The two threats rated High on both scales, T8 and T9, are already mitigated by a
 \midrule
 \endhead
 \multicolumn{6}{@{}l}{\textit{From the default configuration}}\\
-T1 & Socket logins use \field{trust}: anyone who can run \field{docker exec}, as \field{make psql} does, is superuser without a password. & S, E & M & H & \textbf{Open.} Also pass \texttt{-{}-auth-local=}\allowbreak\texttt{scram-sha-256}; limit Docker access.\\
-T2 & \field{neumatishop_admin} owns every table and every \field{SECURITY DEFINER} function and bypasses RLS. A leaked admin secret or a flaw in one function exposes all data. & E & L & H & \textbf{Partly.} No business login uses it; functions fix \field{search_path} and recheck scope~\cite{secdef}. A separate owner role would help.\\
-T3 & \field{ssl = off}: queries and results, including personal data, cross the network in clear. & I, T & L & H & \textbf{Planned.} Encryption part: TLS with \field{hostssl} lines only.\\
-T4 & The data volume and every dump hold salaries, customer contacts and cost prices in clear. & I & L & H & \textbf{Planned.} Encryption part: encrypted columns; backup part: protected backups.\\
-T5 & Nothing is logged and no change history is kept: a price, stock or supplier change cannot be attributed. & R & H & M & \textbf{Open.} \field{log_connections}, \field{log_statement = 'mod'}, audit triggers.\\
-T6 & \field{PUBLIC} keeps \field{CONNECT} and \field{TEMPORARY} on the database: every login can connect and create temporary objects. & E & M & L & \textbf{Partly.} \field{EXECUTE} revoked (\secref{sec:ac}); \field{REVOKE CONNECT, TEMPORARY} still to do.\\
-T7 & No statement timeout and 100 shared connections: one login can block the shops with long queries or idle sessions. & D & M & M & \textbf{Open.} Per-role \field{CONNECTION LIMIT} and \field{statement_timeout}.\\
+T1 & Socket logins use \field{trust}: anyone who can run \field{docker exec}, as \field{make psql} does, is superuser without a password. & S, E & M & H & \textbf{Open.} Our \field{pg_hba.conf} still trusts the socket. A \field{local} line with \field{scram-sha-256} and limited Docker access would close it.\\
+T2 & \field{neumatishop_admin} owns every table and every \field{SECURITY DEFINER} function and bypasses RLS. A leaked admin secret or a flaw in one function exposes all data. & E & L & H & \textbf{Mostly mitigated.} All objects belong to \field{neumatishop_owner}, which cannot log in and is not a superuser (\secref{sec:ac}); only \field{vault.master_key()} stays with the superuser. No business login uses the admin account.\\
+T3 & \field{ssl = off}: queries and results, including personal data, cross the network in clear. & I, T & L & H & \textbf{Mitigated.} TLS~1.2 or newer and \field{hostssl} lines only (\secref{sec:transit}). The certificate is self-signed, so clients do not verify the server.\\
+T4 & The data volume and every dump hold salaries, customer contacts and cost prices in clear. & I & L & H & \textbf{Mostly mitigated.} Contacts, cost prices and salaries are encrypted columns with keys outside the volume (\secref{sec:crypto}); backups are encrypted with GPG. Other tables stay in clear on disk.\\
+T5 & Nothing is logged and no change history is kept: a price, stock or supplier change cannot be attributed. & R & H & M & \textbf{Open.} \field{log_statement} stays off on purpose so the payroll key is never logged; audit triggers would be needed.\\
+T6 & \field{PUBLIC} keeps \field{CONNECT} and \field{TEMPORARY} on the database: every login can connect and create temporary objects. & E & M & L & \textbf{Mitigated.} \field{CONNECT} and \field{TEMPORARY} revoked from \field{PUBLIC}; \field{CONNECT} granted to the six group roles only (\secref{sec:ac}).\\
+T7 & No statement timeout and 100 shared connections: one login can block the shops with long queries or idle sessions. & D & M & M & \textbf{Mostly mitigated.} 50 connections for the database, 2--5 per login, 30-second statement timeout and idle timeouts (\secref{sec:ac}). Users can raise their own timeouts.\\
 \midrule
 \multicolumn{6}{@{}l}{\textit{From the design}}\\
 T8 & A customer who can insert orders sets their own \field{unit_price} or marks an order paid. & T & H & H & \textbf{Mitigated.} No \field{INSERT} grant; \field{checkout} takes the customer from the login and the price from \field{product}.\\
@@ -36,7 +36,7 @@ T13 & Salaries or supplier cost prices leak to a business role. & I & M & H & \t
 T14 & Fake orders exhaust stock: \field{checkout} reserves stock for orders that are never paid. & D & M & M & \textbf{Open.} Limit or expire unpaid orders.\\
 T15 & The unique check on \field{email} ignores RLS: changing one's e-mail to a registered address fails and reveals that it is in use. & I & M & L & \textbf{Accepted.} Low impact; the application should show a generic error.\\
 T16 & \field{003_roles.sql}, which is in Git, contains every demo login's password in plain text. & S & H & M & \textbf{Open.} Acceptable for demo data; generate passwords at setup, like the admin secret, before real use.\\
-T17 & No backup or WAL archiving: \field{docker compose down -v} or a disk failure deletes the only copy. & D & M & H & \textbf{Planned.} Backup and recovery part.\\
+T17 & No backup or WAL archiving: \field{docker compose down -v} or a disk failure deletes the only copy. & D & M & H & \textbf{Mostly mitigated.} Encrypted daily, weekly and manual backups, restore tested in an isolated environment (backup part). No WAL archiving, so changes since the last backup can be lost.\\
 \bottomrule
 \end{longtable}
 }

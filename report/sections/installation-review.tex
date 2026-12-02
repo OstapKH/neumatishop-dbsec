@@ -27,21 +27,21 @@ The most important finding is the authentication file. PostgreSQL uses the first
 \textbf{Setting} & \textbf{Default (measured)} & \textbf{Effect} & \textbf{Our setup}\\
 \midrule
 \endhead
-Superuser & \field{postgres}, with \field{rolsuper} and \field{rolbypassrls} true & Passes every privilege check and every row policy~\cite{roleattr,rls} & Renamed \field{neumatishop_admin}, random 64-character password as a Docker secret; still a superuser (T2)\\
+Superuser & \field{postgres}, with \field{rolsuper} and \field{rolbypassrls} true & Passes every privilege check and every row policy~\cite{roleattr,rls} & Renamed \field{neumatishop_admin}, random 64-character password as a Docker secret; still a superuser, but the objects belong to \field{neumatishop_owner} (T2)\\
 Socket login & \field{trust} & No password inside the container & Unchanged (T1)\\
-Loopback login & \field{trust} on \field{127.0.0.1} and \field{::1} & Same, over local TCP & \field{scram-sha-256} (\texttt{-{}-auth-host})\\
-Other TCP logins & \field{scram-sha-256}, every role and database, any address & The superuser can log in remotely; SSL is optional & Port published on \field{127.0.0.1} only\\
+Loopback login & \field{trust} on \field{127.0.0.1} and \field{::1} & Same, over local TCP & No loopback line in our \field{pg_hba.conf}; TCP needs TLS and SCRAM\\
+Other TCP logins & \field{scram-sha-256}, every role and database, any address & The superuser can log in remotely; SSL is optional & \field{hostssl} with \field{scram-sha-256} only; port published on \field{127.0.0.1}\\
 \texttt{listen\_\allowbreak addresses} & \field{*} & Reachable on every container network~\cite{pgconn} & Unchanged\\
-\field{ssl} & \field{off} & Queries and results travel in clear~\cite{pgconn} & Unchanged in this section (T3)\\
+\field{ssl} & \field{off} & Queries and results travel in clear~\cite{pgconn} & \field{on}, TLS~1.2 or newer (\secref{sec:transit}) (T3)\\
 \texttt{password\_\allowbreak encryption} & \field{scram-sha-256} & Strong password verifiers; MD5 is deprecated in version~18~\cite{pgrel18} & Unchanged (safe)\\
-Logging & \field{log_connections} empty; \field{log_disconnections} and \field{logging_collector} off; \field{log_statement = none} & No record of who connected or what changed~\cite{pglog} & Unchanged (T5)\\
-Limits & \field{statement_timeout = 0}, \field{max_connections = 100} & One session may run forever; all logins share 100 connections~\cite{pgclient,pgconn} & Unchanged (T7)\\
-Database rights & No ACL set, so \field{PUBLIC} keeps \field{CONNECT}, \field{TEMPORARY} and \field{EXECUTE} on new functions~\cite{pgpriv} & Any login can connect, create temporary objects and call functions & \field{EXECUTE} revoked per function (\secref{sec:ac}); \field{CONNECT}, \field{TEMPORARY} kept (T6)\\
+Logging & \field{log_connections} empty; \field{log_disconnections} and \field{logging_collector} off; \field{log_statement = none} & No record of who connected or what changed~\cite{pglog} & Unchanged; \field{log_statement} stays off so the payroll key is never logged (T5)\\
+Limits & \field{statement_timeout = 0}, \field{max_connections = 100} & One session may run forever; all logins share 100 connections~\cite{pgclient,pgconn} & 50 connections for the database, 2--5 per login, 30-second statement timeout, idle timeouts (T7)\\
+Database rights & No ACL set, so \field{PUBLIC} keeps \field{CONNECT}, \field{TEMPORARY} and \field{EXECUTE} on new functions~\cite{pgpriv} & Any login can connect, create temporary objects and call functions & \field{CONNECT} and \field{TEMPORARY} revoked, \field{CONNECT} granted to the group roles; \field{EXECUTE} revoked per function (\secref{sec:ac}) (T6)\\
 \field{public} schema & \field{PUBLIC} has \field{USAGE} only & Users cannot create objects in it & Our tables are in the separate \field{neumatishop} schema\\
 \texttt{data\_\allowbreak checksums} & \field{on} & Storage corruption is detected~\cite{pgrel18} & Unchanged (safe)\\
-Encryption at rest & None built in~\cite{pgenc} & Data volume and dumps are readable in clear & Unchanged in this section (T4)\\
+Encryption at rest & None built in~\cite{pgenc} & Data volume and dumps are readable in clear & Sensitive columns encrypted (\secref{sec:crypto}), backups encrypted with GPG (T4)\\
 \bottomrule
 \end{longtable}
 }
 
-Three defaults are already safe: SCRAM password hashing, data checksums and the locked \field{public} schema. The others become threats T1--T7 in \secref{sec:threat-list}.
+Three defaults are already safe: SCRAM password hashing, data checksums and the locked \field{public} schema. The others become threats T1--T7 in \secref{sec:threat-list}, where we also give their current status.
