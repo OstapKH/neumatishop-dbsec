@@ -1,7 +1,9 @@
-FROM postgres:18-alpine
+# Fixed base image: the tag names the version, the digest pins the exact build,
+# so every machine gets the same image. Update both together.
+FROM postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 COPY init/ /docker-entrypoint-initdb.d/
 
-FROM postgres:18-alpine
+FROM postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 
 # Server certificate for TLS. Self-signed, generated at build time.
 RUN apk add --no-cache openssl \

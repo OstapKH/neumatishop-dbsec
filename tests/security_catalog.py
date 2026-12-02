@@ -182,7 +182,7 @@ s.check('no ALTER DEFAULT PRIVILEGES entries', rows('SELECT count(*) FROM pg_cat
 s.check('no event triggers', rows('SELECT count(*) FROM pg_catalog.pg_event_trigger', 't'), [['0']])
 # Exactly two user triggers: one keeps the e-mail blind index in step with the
 # ciphertext, the other refuses cost prices not produced by encrypt_cost.
-# Anything else here could bypass the checks of Section 4.
+# Anything else here could bypass the checks of Section 5.
 s.check('exactly the expected user triggers',
         rows("""SELECT c.relname, t.tgname, p.proname, p.prosecdef
             FROM pg_catalog.pg_trigger t

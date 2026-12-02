@@ -57,6 +57,7 @@ bad('alice',"SELECT neumatishop.checkout(1,ARRAY[1]::bigint[],ARRAY[1], '', 'C',
 for user in ('sales_central','inventory','manager','higher_manager'):
     bad(user,f'SELECT {checkout}','permission denied','checkout restricted to customers: '+user)
 good('sales_central',"BEGIN; SELECT neumatishop.advance_order(1,'PROCESSING'); SELECT status FROM neumatishop.sales_order WHERE order_id=1; SELECT neumatishop.advance_order(1,'SHIPPED'); SELECT neumatishop.advance_order(1,'COMPLETED'); SELECT status FROM neumatishop.sales_order WHERE order_id=1; ROLLBACK;",'PROCESSING\n\n\nCOMPLETED','valid transitions')
+bad('sales_central',"SELECT neumatishop.advance_order(1,NULL)",'Invalid order transition','missing status rejected')
 bad('sales_central',"SELECT neumatishop.advance_order(1,'SHIPPED')",'Invalid order transition','skipped transition rejected')
 bad('sales_central',"SELECT neumatishop.advance_order(1,'CANCELLED')",'Invalid order transition','cancellation not yet supported')
 bad('sales_central',"SELECT neumatishop.advance_order(2,'PROCESSING')",'Order not found','another shop order transition hidden')

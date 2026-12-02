@@ -1,6 +1,6 @@
-% Section 3.4: threats (input from part2.tex). IDs match diagrams/risk_map.tex.
+% Section 4.4: threats (input from part2.tex). IDs match diagrams/risk_map.tex.
 \subsection{Threats}\label{sec:threat-list}
-We identified 17 threats: T1--T7 come from the default configuration reviewed in \secref{sec:defaults}, T8--T17 from the design. Table~\ref{tab:threats} groups them with STRIDE (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege)~\cite{stride}, rates each before any control, and states what handles it. Figure~\ref{fig:riskmap} shows which data each threat reaches.
+We identified 17 threats: T1--T7 come from the default configuration reviewed in \secref{sec:defaults}, T8--T17 from the design. \tabref{tab:threats} groups them with STRIDE (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege)~\cite{stride}, rates each before any control, and states what handles it. \figref{fig:riskmap} shows which data each threat reaches.
 
 Likelihood (L) is Low when an attack needs access to the host, Medium when it needs a valid login or one mistake, and High when ordinary privileges or repository access suffice. Impact (I) is High when Restricted or Confidential data is exposed, money is lost or the instance is compromised.
 
@@ -44,5 +44,5 @@ T17 & No backup or WAL archiving: \field{docker compose down -v} or a disk failu
 \begin{figure}[htbp]
 \centering
 \resizebox{\textwidth}{!}{\input{diagrams/risk_map.tex}}
-\caption{Risk map: each table coloured by the sensitivity of Table~\ref{tab:data} and tagged with the threats of Table~\ref{tab:threats} that reach it. Threats against the whole instance are listed in the dashed box.}\label{fig:riskmap}
+\caption{Risk map: each table coloured by the sensitivity of \tabref{tab:data} and tagged with the threats of \tabref{tab:threats} that reach it. Threats against the whole instance are listed in the dashed box.}\label{fig:riskmap}
 \end{figure}

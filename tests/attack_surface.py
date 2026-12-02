@@ -140,6 +140,11 @@ fails_with('inventory', 'UPDATE neumatishop.stock SET quantity = -1 WHERE shop_i
            'stock cannot go negative')
 fails_with('inventory', "INSERT INTO neumatishop.supplier(supplier_id, name, email) VALUES (50, 'x', 'x')",
            'cannot insert a non-DEFAULT value', 'supplier id is system generated')
+denied('inventory', "INSERT INTO neumatishop.supplier(supplier_id, name, email) OVERRIDING SYSTEM VALUE VALUES (50, 'x', 'x')",
+       'choosing a supplier id with OVERRIDING SYSTEM VALUE')
+denied('inventory', 'UPDATE neumatishop.supplier SET supplier_id = DEFAULT', 'changing a supplier id')
+denied('inventory', 'UPDATE neumatishop.supplier_product SET supplier_id = 2 WHERE supplier_id = 1', 'moving an offer to another supplier')
+denied('inventory', 'UPDATE neumatishop.supplier_product SET product_id = 2 WHERE product_id = 1', 'moving an offer to another product')
 denied('inventory', 'INSERT INTO neumatishop.stock VALUES (1, 1, 1)', 'creating stock rows')
 denied('inventory', 'DELETE FROM neumatishop.supplier_product', 'deleting supplier links')
 denied('inventory', 'UPDATE neumatishop.stock SET shop_id = 2', 'moving stock to another shop')
@@ -153,6 +158,11 @@ fails_with('higher_manager', "INSERT INTO neumatishop.promotion(product_id, desc
            "VALUES (2, 'Bad', '2026-12-31', '2026-12-01', 15)", 'violates check constraint', 'promotion dates validated')
 fails_with('higher_manager', 'UPDATE neumatishop.product SET price = -1', 'violates check constraint', 'negative price rejected')
 denied('higher_manager', 'DELETE FROM neumatishop.promotion', 'deleting promotions')
+denied('higher_manager', 'UPDATE neumatishop.promotion SET product_id = 2', 'moving a promotion to another product')
+denied('higher_manager', 'UPDATE neumatishop.promotion SET promotion_id = DEFAULT', 'changing a promotion id')
+denied('higher_manager', "INSERT INTO neumatishop.promotion(promotion_id, product_id, description, starts_on, ends_on, discount_percent) "
+       "OVERRIDING SYSTEM VALUE VALUES (500, 1, 'x', '2026-01-01', '2026-01-02', 5)",
+       'choosing a promotion id with OVERRIDING SYSTEM VALUE')
 denied('higher_manager', 'UPDATE neumatishop.product SET sku = sku', 'changing SKU')
 denied('higher_manager', 'SELECT * FROM neumatishop.stock', 'reading stock')
 denied('higher_manager', 'UPDATE neumatishop.employee SET shop_id = 2', 'moving employees')
