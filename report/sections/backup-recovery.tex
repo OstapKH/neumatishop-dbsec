@@ -1,0 +1,175 @@
+\section{Testing, Backup and Recovery}
+
+\subsection{Introduction}
+
+This section describes the backup strategy, backup automation, and recovery procedures implemented for the NeumatiShop database. The main objective is to ensure that database information and the resources required for recovery remain available in case of data loss or system failure.
+
+The backup and recovery process includes scheduled backups, encryption, integrity verification, database restoration, and post-recovery validation. Recovery operations are performed in an isolated environment to avoid modifying the original database and its data.
+
+\subsection{Backup Strategy}
+
+The project implements a layered backup strategy consisting of daily, weekly, full, and manual backups.
+
+Daily and weekly backups include:
+\begin{itemize}
+    \item PostgreSQL database dumps;
+    \item Global database objects, including roles and privileges;
+    \item Encrypted backup archives using GPG with AES-256.
+\end{itemize}
+
+Full and manual backups provide additional recovery resources. They include the database and global objects, environment configuration, and the required secrets. Full backups also include the project files, allowing the environment to be reconstructed when necessary.
+
+\subsubsection{Retention Policy}
+
+A retention policy is used to limit the number of stored backups and manage storage space. The project keeps the latest:
+\begin{itemize}
+    \item 7 daily backups;
+    \item 4 weekly backups.
+\end{itemize}
+
+These values represent the maximum number of backups retained for each category. Older backups are removed when they exceed the configured retention limits.
+
+\subsection{Backup Automation}
+
+Backup operations are implemented through shell scripts located in the \texttt{scripts/} directory.
+
+The main script, \texttt{scripts/backup.sh}, is responsible for creating the selected backup type and encrypting the resulting archive. Shared configuration settings are centralised in \texttt{scripts/common.sh}, which manages common parameters such as ports and backup and secrets directories.
+
+Scheduled execution is configured through cron:
+\begin{itemize}
+    \item Daily backups are scheduled at 02:00.
+    \item Weekly backups are scheduled every Sunday at 03:00.
+\end{itemize}
+
+This automation ensures that backups are created regularly without requiring manual execution.
+
+\subsection{Full Backup Execution and Integrity Verification}
+
+A full backup was executed using the project's backup script. The resulting archive contains the database dump, global PostgreSQL objects, configuration files, required recovery material, and project files.
+
+After backup creation, the encrypted archive was decrypted in a temporary working directory and its contents were extracted. The integrity of the extracted files was then checked using the SHA-256 checksums stored in the \texttt{SHA256SUMS} manifest.
+
+The verification reported successful results for the checked files, confirming that their checksums matched the values recorded in the manifest.
+
+This process provides two complementary protections: GPG encryption protects the confidentiality of backup data, while SHA-256 verification helps detect accidental corruption or unexpected modifications.
+
+\subsection{Recovery Procedure}
+
+The recovery procedure is divided into four main stages:
+
+\begin{enumerate}
+    \item \textbf{Select:} the encrypted backup archive to be restored is selected.
+    \item \textbf{Decrypt:} the archive is decrypted using the backup passphrase.
+    \item \textbf{Prepare:} the archive is extracted and an isolated PostgreSQL instance is started.
+    \item \textbf{Restore:} global database objects and the database dump are restored.
+\end{enumerate}
+
+The recovery test uses a separate Docker environment and a dedicated volume. In the latest demonstration, the temporary container is named \texttt{neumatishop-demo-db}, and the dedicated Docker volume is named \texttt{neumatishop\_demo\_data}. The container is exposed locally through host port 55436.
+
+A previous Compose-based recovery test used host port 55435. These ports belong to separate test configurations.
+
+The use of an isolated container and a separate volume ensures that the original database volume remains preserved during the recovery process.
+
+\subsubsection{Restoration of Global Objects}
+
+PostgreSQL global objects, such as roles and memberships, are restored separately from the database dump.
+
+During the recovery test, the global SQL file required an adjustment to some GRANT statements because the restoration was performed using a temporary administrative role. Role definitions were imported first, followed by the adjusted grants and memberships.
+
+After restoring the global objects, the target database was created and the custom-format database dump was restored using \texttt{pg\_restore}.
+
+The restoration commands used error checking to stop the process if a restoration operation failed.
+
+\subsection{Recovery Validation}
+
+After the restoration process, several checks were performed to verify that the recovered database was operational and contained the expected data.
+
+The validation included:
+\begin{itemize}
+    \item Checking PostgreSQL readiness using \texttt{pg\_isready};
+    \item Verifying the presence of the database schemas;
+    \item Listing tables in the \texttt{neumatishop} and \texttt{vault} schemas;
+    \item Checking the restored global roles;
+    \item Verifying representative row counts.
+\end{itemize}
+
+The recovery test confirmed the presence of the expected schemas and database tables. The following row counts were verified:
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lr}
+\hline
+\textbf{Table} & \textbf{Restored records} \\
+\hline
+Customer & 62 \\
+Product & 26 \\
+Sales Order & 75 \\
+\hline
+\end{tabular}
+\caption{Row counts verified after database restoration.}
+\end{table}
+
+The database structure was also checked through the PostgreSQL catalog. The backup archive had a custom-format structure with 225 entries in its table of contents.
+
+An earlier recovery validation additionally confirmed the presence of the \texttt{pgcrypto} extension, version 1.4, and the encryption-related database function. That validation also reported 71 non-null encrypted cost records. This value refers to encrypted cost records and is separate from the customer count.
+
+These checks provide evidence that the database structure, data, and required database objects were successfully restored.
+
+\subsection{Testing and Backup Security}
+
+The project includes an offline Python test suite, executed through the command:
+
+\begin{verbatim}
+make test-offline
+\end{verbatim}
+
+The test execution completed successfully, with all 35 tests passing.
+
+Backup security is ensured through several measures:
+\begin{itemize}
+    \item GPG encryption using AES-256;
+    \item Exclusion of sensitive secrets from Git;
+    \item Restricted local file permissions for sensitive files;
+    \item Separate handling of backup passphrases and recovery secrets.
+\end{itemize}
+
+These measures help protect backup confidentiality and reduce the risk of unauthorised access to sensitive information.
+
+\subsection{Recovery Objectives: RTO and RPO}
+
+The recovery process was evaluated using two standard disaster recovery metrics: Recovery Time Objective (RTO) and Recovery Point Objective (RPO).
+
+The RTO represents the maximum acceptable time required to restore the database and make it operational again. The RPO represents the maximum acceptable amount of data loss, expressed as a period of time.
+
+The project defined the following targets and measured results:
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lcc}
+\hline
+\textbf{Metric} & \textbf{Target} & \textbf{Measured result} \\
+\hline
+Recovery Time Objective (RTO) & 2 hours & 13 min 43 sec \\
+Recovery Point Objective (RPO) & 24 hours & 7 min 16 sec \\
+\hline
+\end{tabular}
+\caption{Recovery objectives and measured results.}
+\end{table}
+
+The measured RTO of 13 minutes and 43 seconds was obtained during an earlier timed recovery test. The timer started after backup decryption and SHA-256 integrity verification. It included the preparation of the isolated recovery environment, restoration of global objects, database restoration, and validation.
+
+Therefore, the measured RTO does not include the time required for the initial decryption and checksum verification stages.
+
+The measured RPO of 7 minutes and 16 seconds represents the age of the selected backup at the simulated incident time, calculated using the backup file timestamp.
+
+Both measured results were within the defined targets during the tested scenario. These results demonstrate that the recovery procedure successfully met the specified RTO and RPO objectives in that exercise.
+
+\subsection{Conclusion}
+
+The implemented backup and recovery strategy combines scheduled backups, retention management, encryption, integrity verification, and isolated database restoration.
+
+The recovery tests demonstrated that the database could be restored in a separate Docker environment without modifying the original database volume. The restored database was validated through schema inspection, table verification, role checks, and row-count comparisons.
+
+Furthermore, all 35 offline Python tests passed, and the measured recovery time and recovery point were within the defined objectives.
+
+Overall, the implemented procedures provide a tested approach for protecting the NeumatiShop database and recovering its data and database objects in the event of a failure.
