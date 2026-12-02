@@ -318,9 +318,34 @@ The recovery test was performed separately from the main project database to avo
 
 Detailed recovery results are documented in `docs/test/backup-recovery-results.txt`.
 
+### Recovery Objectives (RTO and RPO)
+
+The project defines the following recovery objectives:
+
+- **Recovery Time Objective (RTO):** 2 hours.
+- **Recovery Point Objective (RPO):** 24 hours.
+
+A timed recovery test was successfully performed on December 2, 2026,
+using an encrypted daily backup in an isolated PostgreSQL container.
+
+Measured results:
+
+| Metric | Target | Measured | Result |
+|---|---:|---:|---|
+| RTO | 2 hours | 13 min 43 sec | PASS |
+| RPO | 24 hours | 7 min 16 sec | PASS |
+
+The recovery test verified backup decryption, SHA-256 integrity,
+PostgreSQL role restoration, database restoration, schemas and
+representative record counts.
+
+The original database was not modified during the test.
+
+Detailed results are available in
+`docs/test/backup-recovery-results.txt`.
+
 ### Operational Considerations
 
 - Daily and weekly backups do not include encryption keys or project configuration. A valid full backup is therefore important as a recovery baseline.
 - The GPG backup passphrase must be stored securely and separately from the backup archives.
-- Cron jobs on Windows require WSL and Docker Desktop to be active at the scheduled execution times.
-- Recovery Time Objective (RTO) and Recovery Point Objective (RPO) have not been formally established.
+- Cron jobs on Windows require WSL and Docker Desktop to be active.
